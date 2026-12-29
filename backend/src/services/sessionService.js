@@ -1,21 +1,13 @@
 import redis from '../config/redis.js';
 
-// Tracks multi-step WhatsApp booking conversation per user
-const SESSION_TTL = 600; // 10 minutes
+// Tracks a patient's place in the booking conversation. The key includes the clinic, because
+// one patient may message two clinics.
+const SESSION_TTL_SEC = 10 * 60;
+const key = (clinicId, phone) => `session:${clinicId}:${phone}`;
 
-function key(phone) {
-  return `session:${phone}`;
-}
-
-export async function getSession(phone) {
-  const data = await redis.get(key(phone));
+export async function getSession(clinicId, phone) {
+  const data = await redis.get(key(clinicId, phone));
   return data ? JSON.parse(data) : null;
 }
-
-export async function setSession(phone, data) {
-  await redis.set(key(phone), JSON.stringify(data), SESSION_TTL);
-}
-
-export async function clearSession(phone) {
-  await redis.del(key(phone));
-}
+export const setSession = (clinicId, phone, data) => redis.set(key(clinicId, phone), JSON.stringify(data), SESSION_TTL_SEC);
+export const clearSession = (clinicId, phone) => redis.del(key(clinicId, phone));

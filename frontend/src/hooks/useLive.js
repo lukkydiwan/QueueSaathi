@@ -21,6 +21,7 @@ export function useLive({ token, onChange }) {
     let live = false;
     let retryTimer;
     let hiddenTimer;
+    refresh(); // load straight away, without waiting for the socket
 
     // Vercel closes a connection when its function reaches the time limit. Socket.IO reconnects
     // by itself, possibly to another function.
@@ -37,7 +38,7 @@ export function useLive({ token, onChange }) {
       setStatus('live');
       refresh();
     });
-    socket.onAny(refresh);
+    socket.onAny((event) => handler.current(event));
     socket.on('disconnect', (reason) => {
       live = false;
       setStatus('reconnecting');

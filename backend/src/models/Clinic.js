@@ -16,8 +16,8 @@ const clinicSchema = new mongoose.Schema(
     doctors: [doctorSchema],
     settings: {
       avgConsultMinutes: { type: Number, default: 10 },
-      maxDailyTokens: { type: Number, default: 100 },
-      openTime: { type: String, default: '09:00' },
+      maxDailyTokens: { type: Number, default: 100 }, // numbers given out per doctor per day
+      openTime: { type: String, default: '09:00' }, // HH:mm in India; equal times mean always open
       closeTime: { type: String, default: '18:00' },
       consultationFee: { type: Number, default: 0 }, // 0 = no payment collection
       paymentMode: { type: String, enum: ['manual', 'razorpay'], default: 'manual' },

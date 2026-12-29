@@ -25,8 +25,8 @@ async function seed() {
     settings: {
       avgConsultMinutes: 10,
       maxDailyTokens: 100,
-      openTime: '09:00',
-      closeTime: '18:00',
+      openTime: '00:00', // equal times: always open, so you can try it at any hour
+      closeTime: '00:00',
       consultationFee: 200,
       paymentMode: 'manual', // change to 'razorpay' to test auto payment links
     },

@@ -3,7 +3,10 @@ export default {
   theme: {
     extend: {
       colors: {
-        brand: { DEFAULT: '#0ea5e9', dark: '#0284c7' },
+        ink: '#14302e',
+        muted: '#4a635f', // 5.9:1 on canvas
+        line: '#d3dfdc',
+        canvas: '#f1f6f5',
       },
     },
   },

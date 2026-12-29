@@ -6,6 +6,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { ready } from './config/ready.js';
 import { startRedis } from './config/redis.js';
+import { setSocketServer } from './services/events.js';
 import { setupSocket } from './socket/index.js';
 import { asyncHandler, errorHandler, notFound } from './middleware/errors.js';
 import { rateLimit } from './middleware/rateLimit.js';
@@ -29,8 +30,8 @@ export function createServer() {
   const redis = startRedis();
   if (redis) io.adapter(createAdapter(redis.pub, redis.sub));
   setupSocket(io);
+  setSocketServer(io);
 
-  app.set('io', io);
   // On Vercel exactly one proxy sits in front of the function. Locally there is none, and
   // trusting the header there would let a client choose its own IP address.
   app.set('trust proxy', process.env.VERCEL ? 1 : false);
