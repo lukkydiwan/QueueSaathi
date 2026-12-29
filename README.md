@@ -1,94 +1,146 @@
 # QueueSaathi
 
-QueueSaathi lets a patient reserve a clinic queue token through a WhatsApp conversation. The doctor sees the booking on a live dashboard and can call the next patient. A built-in browser simulator lets you try both sides locally with sample data.
+Patients book a clinic token in a WhatsApp chat. Doctors and reception run the queue from one live screen.
 
-## Try a booking
+**[Try the live demo](https://queuesaathi-aeys.onrender.com)**: press one button, book a token as a patient, and watch it appear on the doctor's side. You need no login and no WhatsApp account.
 
-Once the app is running, open these two tabs side by side.
+> The demo runs on a free server that sleeps after 15 minutes without visitors. The first visit after that can take about a minute to load.
 
-| Patient simulator | Staff dashboard |
+![The demo: a patient's chat on the left and the doctor's queue on the right](docs/screenshots/demo-laptop.png)
+
+| Landing page | Doctor's side on a phone |
 | --- | --- |
-| [Open test chat](http://localhost:5000/test/chat) | [Open staff login](http://localhost:5173/login) |
-| Select **Demo Clinic** and keep the sample patient number. | Sign in as **Dr. Sharma** with phone `919000000002` and PIN `2222`. |
+| <img src="docs/screenshots/landing.png" alt="Landing page with a Try the live demo button" width="560"> | <img src="docs/screenshots/demo-phone.png" alt="The doctor's queue on a 375 px wide phone" width="240"> |
 
-1. In the chat, tap **BOOK**. The clinic replies with its list of doctors.
-2. Tap **1** for Dr. Sharma. Type a sample full name such as **Asha Demo** and press Enter.
-3. Tap **YES**. The chat returns a token number and asks the patient to pay ₹200 at reception. The seeded clinic uses manual payment, so the demo requires no transaction.
-4. Look for **Asha Demo** in Dr. Sharma’s queue. Send **STATUS** in the chat to see how many waiting patients are ahead.
-5. With Asha first in the queue, click **Call Next Patient** on the dashboard. Send **STATUS** again to see that the patient is being called.
+## What it does
 
-To demonstrate two patients, change **Your number** after the first booking and repeat the flow with another sample name. **CANCEL** cancels a waiting token. **Reset** clears the chat history and the current number’s conversation session. A booked token stays in the database.
+- **Booking by chat.** Choose a doctor, type a name, confirm. The patient can also ask for their status or cancel.
+- **Live queue.** Call the next patient, finish, hold, resume or skip. Every open screen updates by itself.
+- **Walk-ins.** Reception adds patients without a phone to the same numbered queue.
+- **Breaks and wait times.** Waiting patients are told about a break. The estimate uses the doctor's last five visits that day.
+- **Payments.** Pay at reception, or through Razorpay links once a clinic has keys.
 
-## Run locally
+In the public demo, WhatsApp messages and the payment are simulated, and the screen says so. Everything else runs the real code: the demo chat calls the same function as the WhatsApp webhook.
 
-Use Node.js 22 LTS with npm, Git, and a running MongoDB server. The example below uses a dedicated local demo database. Redis is optional for a single-process demo. Simulated WhatsApp replies stay in memory and need no Meta or Razorpay credentials.
+## Architecture
 
-### 1. Install the backend
+```mermaid
+flowchart LR
+  Patient[Patient on WhatsApp] --> Meta[Meta Cloud API]
+  Meta -->|signed webhook| API
+  Visitor[Demo visitor] -->|simulated chat| API
+  Staff[Staff dashboard, React] <-->|REST and WebSocket| API
+  subgraph Render[One Render web service]
+    API[Express and Socket.IO]
+    Site[Built React site]
+  end
+  API -->|clinics, staff, tokens| Mongo[(MongoDB)]
+  API -->|counters, chat steps, limits, live events| Redis[(Redis)]
+  API -->|replies| Meta
+  Razorpay -->|signed webhook| API
+```
+
+## Engineering decisions
+
+- **The database enforces the queue rules.** Unique indexes stop two patients from getting the same number and one doctor from having two current patients, even when requests arrive at the same moment. Redis hands out numbers quickly, and if it loses its counter the app rebuilds it from MongoDB. See [queueService.js](backend/src/services/queueService.js) and [Token.js](backend/src/models/Token.js).
+- **Live events carry no patient data.** An event only says which doctor's queue changed, and the browser then fetches the queue again. A missed event does no harm, because every reconnect fetches the queue again. See [events.js](backend/src/services/events.js) and [useLive.js](frontend/src/hooks/useLive.js).
+- **Demos cannot reach real clinics.** A visitor's token has its own audience and names one clinic, which must be marked as a demo. Each visitor gets a separate clinic that deletes itself after it expires. See [demo.js](backend/src/routes/demo.js) and [demoService.js](backend/src/services/demoService.js).
+- **Nothing important lives in the server's memory.** The server can restart at any time without losing a booking.
+- **Webhooks are verified** against the exact bytes received, and each WhatsApp message is handled once. See [webhookController.js](backend/src/controllers/webhookController.js).
+
+## Measured results
+
+| What | Result | Command |
+| --- | --- | --- |
+| From pressing Yes to the token on the doctor's side, live site | 1.02 to 1.48 s in 5 runs, measured from India on 29 December 2026 | `npx playwright test demo.spec.js --project=laptop --workers=1 --repeat-each=5 -g "book as a patient"` with `BASE_URL` set to the live site |
+| Simultaneous bookings | 50 requests get 50 different numbers, 1 to 50 | `npm test` in `backend/` |
+
+## Run it locally
+
+You need Node.js 22 or newer. MongoDB and Redis are included as throwaway local servers, which are downloaded the first time.
 
 ```sh
 git clone https://github.com/lukkydiwan/QueueSaathi.git
 cd QueueSaathi/backend
 npm ci
+npm run db
 ```
 
-Create a file named `.env` in the **backend** directory and paste the following settings. Use your own random value for `JWT_SECRET`. If MongoDB runs elsewhere, update the connection string to point to a dedicated demo database.
+Leave that running. Copy `backend/.env.example` to `backend/.env` and set:
 
 ```dotenv
-MONGO_URI=mongodb://127.0.0.1:27017/queuesaathi_demo
-JWT_SECRET=replace-with-a-random-local-secret
-WHATSAPP_TEST_MODE=true
-FRONTEND_URL=http://localhost:5173
-PORT=5000
+MONGO_URI=mongodb://127.0.0.1:27018/queuesaathi
+REDIS_URL=redis://127.0.0.1:6380
+JWT_SECRET=any-random-text-for-local-use
 ```
 
-### 2. Seed the clinic and start the backend
-
-With MongoDB running, execute these commands from `backend/`:
+In a second terminal, from `backend/`:
 
 ```sh
 npm run seed
-npm start
+npm run dev
 ```
 
-Seed once for a fresh demo. Re-running the seed replaces the Demo Clinic and its three staff accounts and gives the clinic and doctors new IDs. Leave the backend running. [Check backend health](http://localhost:5000/health) should return `{"status":"ok"}`.
-
-### 3. Start the staff dashboard
-
-Open a second terminal at the **repository root**:
+In a third terminal, from `frontend/`:
 
 ```sh
-cd frontend
 npm ci
-npm run dev -- --port 5173 --strictPort
+npm run dev
 ```
 
-Use the two links under **Try a booking**. Port 5173 serves the React staff app. Port 5000 serves the patient simulator and API.
-
-### Demo accounts
+Open <http://localhost:5173>. The seed also creates logins for the staff pages at `/login`. They are for local use only:
 
 | Role | Phone | PIN |
 | --- | --- | --- |
-| Clinic admin | 919000000001 | 1111 |
-| Dr. Sharma, General Physician | 919000000002 | 2222 |
-| Dr. Priya, Pediatrics | 919000000003 | 3333 |
+| Admin | 919000000001 | 1111 |
+| Dr. Sharma | 919000000002 | 2222 |
+| Dr. Priya | 919000000003 | 3333 |
 
-Use the seed accounts and test mode only with sample data in a local development environment. The simulator exposes test endpoints without staff authentication.
+### Tests
 
-## How it works
+Backend tests need `npm run db` running. Browser tests need the whole app running, or `BASE_URL` set to a deployed site.
 
-- **Patient conversation** — The simulator and incoming WhatsApp webhook use the same booking handler. It tracks doctor selection, patient name and confirmation.
-- **Queue and storage** — Express and Mongoose store clinics, staff and tokens in MongoDB. Redis manages booking sessions and counters, with an in-memory fallback for local use.
-- **Staff dashboard** — React and Vite serve the interface. Socket.IO delivers queue events so a doctor can see a new booking while the patient is still in the chat.
-- **Payments** — The sample clinic records manual payment at reception. The backend also supports payment exemptions and Razorpay payment links for configured clinics.
+```sh
+cd backend && npm test
+cd e2e && npm ci && npx playwright install chromium
+npx playwright test --project=laptop --project=phone
+```
 
-## Troubleshooting
+GitHub Actions runs the backend tests and the frontend build on every push.
 
-| Symptom | What to check |
+## Environment variables
+
+[backend/.env.example](backend/.env.example) explains every variable.
+
+| Variable | Needed |
 | --- | --- |
-| The page asks for a staff PIN when you want to book | Open the backend URL `http://localhost:5000/test/chat`. The staff app has a separate entry point. |
-| Test chat returns “Test mode is disabled” | Set `WHATSAPP_TEST_MODE=true` in `backend/.env` and restart the backend from that directory. |
-| Clinic list is empty | Open [the test clinic list](http://localhost:5000/test/clinics). If it returns an empty array, seed the same demo database the backend uses and reload the chat. |
-| Seeding fails or the health URL refuses the connection | Check that MongoDB is running and reachable at `MONGO_URI`. The backend starts listening after it connects. |
-| Chat works but the dashboard is empty | Check the selected doctor. Chat option **1** books Dr. Sharma and **2** books Dr. Priya. Sign out and back in if the demo was reseeded. |
+| `MONGO_URI`, `JWT_SECRET` | Always |
+| `REDIS_URL` | In production. Without it, local development keeps this data in memory |
+| `TRUST_PROXY_HOPS` | When proxies sit in front of the app |
+| `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET` | Only for real WhatsApp messages |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Only for online payments |
 
-The project’s [privacy policy](PRIVACY_POLICY.md) is included in the repository.
+## Deploy to Render
+
+1. In Render, choose **New > Blueprint** and select this repository. [render.yaml](render.yaml) describes a free web service and a free Redis.
+2. Enter `MONGO_URI` when asked. Render creates the other required values.
+
+## Connect a real WhatsApp number
+
+1. Create an app at [Meta for Developers](https://developers.facebook.com) and add the WhatsApp product.
+2. Set the four `WHATSAPP_` variables on the server.
+3. In the app's WhatsApp configuration, set the webhook address to `https://your-domain/api/webhook`, enter your `WHATSAPP_VERIFY_TOKEN`, and subscribe to `messages`.
+4. In the `clinics` collection, set the clinic's `whatsappNumber` to the same number in digits only, with the country code. Incoming messages are matched to a clinic by this number.
+
+Do not run `npm run seed` on a public server without changing its PINs first, because they are published above.
+
+## Known limits
+
+- The free server sleeps when idle, and the free Redis does not save to disk. If Redis restarts, open demos lose their chat history. Tokens stay in MongoDB.
+- There is no sign-up page. Clinics and staff are added with the seed script or directly in the database.
+- One server sends messages for one WhatsApp number, because the access token is a server setting.
+- WhatsApp only allows free-form messages within 24 hours of the patient's last message. Approved templates are not supported yet.
+- The tests use a stand-in for WhatsApp. This version has not been run with live WhatsApp or Razorpay accounts.
+- `vercel.json` is included, but the app has not been deployed to Vercel.
+
+The [privacy policy](PRIVACY_POLICY.md) is part of this repository.
