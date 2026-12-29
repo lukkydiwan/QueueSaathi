@@ -1,7 +1,5 @@
 import 'dotenv/config';
-import { setServers, setDefaultResultOrder } from 'dns';
-setServers(['8.8.8.8', '8.8.4.4']);
-setDefaultResultOrder('ipv4first');
+import '../config/localDns.js';
 import mongoose from 'mongoose';
 import Clinic from '../models/Clinic.js';
 import Staff from '../models/Staff.js';

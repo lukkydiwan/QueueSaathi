@@ -2,10 +2,11 @@ import { Router } from 'express';
 import jwt from 'jsonwebtoken';
 import Staff from '../models/Staff.js';
 import Clinic from '../models/Clinic.js';
+import { asyncHandler } from '../middleware/errors.js';
 
 const router = Router();
 
-router.post('/login', async (req, res) => {
+router.post('/login', asyncHandler(async (req, res) => {
   const { phone, pin } = req.body;
   const staff = await Staff.findOne({ phone });
   if (!staff || !staff.verifyPin(pin)) {
@@ -27,6 +28,6 @@ router.post('/login', async (req, res) => {
     clinicName: clinic?.name,
     doctorId: staff.doctorId?.toString(),
   });
-});
+}));
 
 export default router;

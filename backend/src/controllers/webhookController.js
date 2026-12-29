@@ -5,7 +5,7 @@ import { bookToken } from '../services/queueService.js';
 import { sendMessage, sendTokenConfirmation } from '../services/whatsappService.js';
 import { getSession, setSession, clearSession } from '../services/sessionService.js';
 import { createPaymentLink, isConfigured as razorpayConfigured } from '../services/paymentService.js';
-import dayjs from 'dayjs';
+import { todayInIndia } from '../utils/time.js';
 import logger from '../utils/logger.js';
 
 // WhatsApp webhook verification
@@ -21,14 +21,12 @@ export function verifyWebhook(req, res) {
 
 // Incoming WhatsApp message
 export async function handleIncoming(req, res) {
-  logger.info('handleIncoming called', { body: JSON.stringify(req.body).slice(0, 100) });
-  res.sendStatus(200);
-
+  // Work happens before the response: a Vercel function may be frozen once it has replied.
   try {
-    const entry = req.body?.entry?.[0];
+    const entry = JSON.parse(req.body.toString()).entry?.[0];
     const change = entry?.changes?.[0];
     const message = change?.value?.messages?.[0];
-    if (!message) return;
+    if (!message) return res.sendStatus(200);
 
     const from = message.from;
     const text = (message.text?.body ?? '').trim();
@@ -39,6 +37,7 @@ export async function handleIncoming(req, res) {
   } catch (err) {
     logger.error('Webhook processing error', { error: err.message });
   }
+  return res.sendStatus(200);
 }
 
 // Used by /test/message route — same logic, no HTTP layer
@@ -51,7 +50,6 @@ export async function processIncomingForTest(from, text, clinicWhatsapp, io) {
 }
 
 async function processMessage(from, text, clinicWhatsapp, io) {
-  logger.info('processMessage', { from, text, clinicWhatsapp });
   const upper = text.toUpperCase();
 
   // --- STATUS CHECK ---
@@ -70,7 +68,6 @@ async function processMessage(from, text, clinicWhatsapp, io) {
   if (!session) {
     if (upper === 'BOOK' || upper === 'HI' || upper === 'HELLO' || upper === 'START') {
       const clinic = await Clinic.findOne({ whatsappNumber: clinicWhatsapp }).lean();
-      logger.info('clinic lookup', { clinicWhatsapp, found: !!clinic, clinicId: clinic?._id });
       if (!clinic) {
         return sendMessage(from, 'Sorry, this clinic is not registered on QueueSaathi.');
       }
@@ -219,7 +216,7 @@ async function bookWithPayment({ session, from, io, clinic, fee, sendMessage }) 
 }
 
 async function handleStatusCheck(from) {
-  const today = dayjs().format('YYYY-MM-DD');
+  const today = todayInIndia();
   const token = await Token.findOne({
     patientPhone: from,
     date: today,
@@ -246,7 +243,7 @@ async function handleStatusCheck(from) {
 }
 
 async function handleCancel(from) {
-  const today = dayjs().format('YYYY-MM-DD');
+  const today = todayInIndia();
   const token = await Token.findOneAndUpdate(
     { patientPhone: from, date: today, status: 'waiting' },
     { status: 'cancelled' },

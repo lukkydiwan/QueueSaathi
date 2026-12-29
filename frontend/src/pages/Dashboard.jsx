@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useQueue } from '../hooks/useQueue.js';
+import LiveBadge from '../components/LiveBadge.jsx';
 import TokenCard from '../components/TokenCard.jsx';
 import BreakModal from '../components/BreakModal.jsx';
 
 export default function Dashboard() {
   const { staff, logout } = useAuth();
-  const { tokens, loading, callNext, complete, skip, hold, unhold, setBreak, endBreak, markPaid } = useQueue(
+  const { liveStatus, tokens, loading, callNext, complete, skip, hold, unhold, setBreak, endBreak, markPaid } = useQueue(
     staff.clinicId,
     staff.doctorId
   );
@@ -60,7 +61,8 @@ export default function Dashboard() {
           <h1 className="font-bold text-sky-600 text-lg">QueueSaathi</h1>
           <p className="text-xs text-slate-500">{staff.name} · {staff.clinicName}</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2">
+          <LiveBadge status={liveStatus} />
           {onBreak ? (
             <button onClick={handleEndBreak}
               className="bg-green-500 hover:bg-green-600 text-white text-sm px-4 py-1.5 rounded-lg">

@@ -1,7 +1,7 @@
-import { useEffect, useState, useCallback } from 'react';
-import { io } from 'socket.io-client';
+import { useState, useCallback } from 'react';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useLive } from './useLive.js';
 
 const API = '/api/queue';
 
@@ -18,41 +18,11 @@ export function useQueue(clinicId, doctorId) {
     setLoading(false);
   }, [clinicId, doctorId]);
 
-  useEffect(() => {
-    fetchQueue();
-
-    const socket = io({ transports: ['websocket'] });
-    socket.emit('join:doctor', { clinicId, doctorId });
-
-    socket.on('token:new', (t) => {
-      setTokens((prev) => [...prev, t].sort((a, b) => a.tokenNumber - b.tokenNumber));
-    });
-    socket.on('token:called', (t) => {
-      setTokens((prev) => prev.filter((x) => x._id !== t._id));
-    });
-    socket.on('token:completed', (t) => {
-      setTokens((prev) => prev.filter((x) => x._id !== t._id));
-    });
-    socket.on('token:skipped', (t) => {
-      setTokens((prev) => prev.filter((x) => x._id !== t._id));
-    });
-    socket.on('token:held', (t) => {
-      setTokens((prev) => {
-        const exists = prev.find((x) => x._id === t._id);
-        if (exists) return prev.map((x) => (x._id === t._id ? t : x));
-        return [...prev, t].sort((a, b) => a.tokenNumber - b.tokenNumber);
-      });
-    });
-    socket.on('token:unhold', (t) => {
-      setTokens((prev) => prev.map((x) => (x._id === t._id ? t : x)));
-    });
-    socket.on('doctor:available', fetchQueue);
-    socket.on('token:payment_updated', (t) => {
-      setTokens((prev) => prev.map((x) => (x._id === t._id ? t : x)));
-    });
-
-    return () => socket.disconnect();
-  }, [clinicId, doctorId]);
+  const liveStatus = useLive({
+    token: staff?.token,
+    join: ['join:doctor', { clinicId, doctorId }],
+    onChange: fetchQueue,
+  });
 
   async function callNext() {
     const { data } = await axios.post(`${API}/${clinicId}/${doctorId}/next`, {}, { headers });
@@ -96,5 +66,5 @@ export function useQueue(clinicId, doctorId) {
     setTokens((prev) => prev.map((x) => (x._id === tokenId ? data.token : x)));
   }
 
-  return { tokens, loading, callNext, complete, skip, hold, unhold, setBreak, endBreak, markPaid, refresh: fetchQueue };
+  return { liveStatus, tokens, loading, callNext, complete, skip, hold, unhold, setBreak, endBreak, markPaid, refresh: fetchQueue };
 }

@@ -1,17 +1,15 @@
-import dayjs from 'dayjs';
 import Token from '../models/Token.js';
 import Clinic from '../models/Clinic.js';
 import redis from '../config/redis.js';
+import { todayInIndia } from '../utils/time.js';
 
 const QUEUE_TTL = 86400; // 24 hours
 
-function emit(io, clinicId, doctorId, event, data) {
-  io.to(`clinic:${clinicId}:doctor:${doctorId}`).emit(event, data);
-  io.to(`clinic:${clinicId}:admin`).emit(event, data);
-}
-
-function queueKey(clinicId, doctorId, date) {
-  return `queue:${clinicId}:${doctorId}:${date}`;
+// Resolves once the event has reached Redis. A function can be frozen as soon as it responds,
+// so callers must wait for this before responding.
+async function emit(io, clinicId, doctorId, event, data) {
+  io.to([`clinic:${clinicId}:doctor:${doctorId}`, `clinic:${clinicId}:admin`]).emit(event, data);
+  await redis.flush();
 }
 
 function counterKey(clinicId, doctorId, date) {
@@ -19,12 +17,11 @@ function counterKey(clinicId, doctorId, date) {
 }
 
 export async function bookToken({ clinicId, doctorId, patientName, patientPhone, paymentStatus, amount }, io) {
-  const date = dayjs().format('YYYY-MM-DD');
+  const date = todayInIndia();
   const cKey = counterKey(clinicId, doctorId, date);
 
   // Atomic increment — no race conditions
-  const tokenNumber = await redis.incr(cKey);
-  await redis.expire(cKey, QUEUE_TTL);
+  const { count: tokenNumber } = await redis.hit(cKey, QUEUE_TTL);
 
   // Sync to DB (non-blocking for response speed)
   const token = await Token.create({
@@ -39,22 +36,17 @@ export async function bookToken({ clinicId, doctorId, patientName, patientPhone,
     amount: amount ?? 0,
   });
 
-  // Push to Redis queue list
-  const qKey = queueKey(clinicId, doctorId, date);
-  await redis.rPush(qKey, token._id.toString());
-  await redis.expire(qKey, QUEUE_TTL);
-
   const position = await getQueuePosition(clinicId, doctorId, token._id.toString());
   const waitMins = await estimateWait(clinicId, doctorId, position);
 
   // Notify doctor dashboard live
-  if (io) emit(io, clinicId, doctorId, 'token:new', token);
+  if (io) await emit(io, clinicId, doctorId, 'token:new', token);
 
   return { token, position, waitMins };
 }
 
 export async function getQueue(clinicId, doctorId) {
-  const date = dayjs().format('YYYY-MM-DD');
+  const date = todayInIndia();
   const tokens = await Token.find({
     clinicId,
     doctorId,
@@ -70,12 +62,12 @@ export async function markPaid(tokenId, io) {
     { paymentStatus: 'paid' },
     { new: true }
   );
-  if (token && io) emit(io, token.clinicId, token.doctorId, 'token:payment_updated', token);
+  if (token && io) await emit(io, token.clinicId, token.doctorId, 'token:payment_updated', token);
   return token;
 }
 
 export async function callNext(clinicId, doctorId, io) {
-  const date = dayjs().format('YYYY-MM-DD');
+  const date = todayInIndia();
 
   const next = await Token.findOneAndUpdate(
     { clinicId, doctorId, date, status: 'waiting' },
@@ -86,7 +78,7 @@ export async function callNext(clinicId, doctorId, io) {
   if (!next) return null;
 
   // Emit live update to dashboard
-  emit(io, clinicId, doctorId, 'token:called', next);
+  await emit(io, clinicId, doctorId, 'token:called', next);
 
   return next;
 }
@@ -97,7 +89,7 @@ export async function completeToken(tokenId, io) {
     { status: 'completed', completedAt: new Date() },
     { new: true }
   );
-  if (token) emit(io, token.clinicId, token.doctorId, 'token:completed', token);
+  if (token) await emit(io, token.clinicId, token.doctorId, 'token:completed', token);
   return token;
 }
 
@@ -107,7 +99,7 @@ export async function skipToken(tokenId, io) {
     { status: 'skipped' },
     { new: true }
   );
-  if (token) emit(io, token.clinicId, token.doctorId, 'token:skipped', token);
+  if (token) await emit(io, token.clinicId, token.doctorId, 'token:skipped', token);
   return token;
 }
 
@@ -117,7 +109,7 @@ export async function holdToken(tokenId, io) {
     { status: 'held' },
     { new: true }
   );
-  if (token) emit(io, token.clinicId, token.doctorId, 'token:held', token);
+  if (token) await emit(io, token.clinicId, token.doctorId, 'token:held', token);
   return token;
 }
 
@@ -127,7 +119,7 @@ export async function unholdToken(tokenId, io) {
     { status: 'waiting' },
     { new: true }
   );
-  if (token) emit(io, token.clinicId, token.doctorId, 'token:unhold', token);
+  if (token) await emit(io, token.clinicId, token.doctorId, 'token:unhold', token);
   return token;
 }
 
@@ -158,7 +150,7 @@ export async function setDoctorAvailable(clinicId, doctorId) {
 }
 
 async function getQueuePosition(clinicId, doctorId, tokenObjectId) {
-  const date = dayjs().format('YYYY-MM-DD');
+  const date = todayInIndia();
   const waitingTokens = await Token.countDocuments({
     clinicId,
     doctorId,

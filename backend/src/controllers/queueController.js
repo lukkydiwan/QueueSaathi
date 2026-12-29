@@ -2,11 +2,11 @@ import * as queueService from '../services/queueService.js';
 import * as whatsappService from '../services/whatsappService.js';
 import Token from '../models/Token.js';
 import Clinic from '../models/Clinic.js';
-import dayjs from 'dayjs';
+import { formatTimeInIndia, todayInIndia } from '../utils/time.js';
 
 export async function getAllQueues(req, res) {
   const { clinicId } = req.params;
-  const date = dayjs().format('YYYY-MM-DD');
+  const date = todayInIndia();
   const clinic = await Clinic.findById(clinicId).lean();
   if (!clinic) return res.status(404).json({ error: 'Clinic not found' });
 
@@ -36,13 +36,13 @@ export async function callNext(req, res) {
   if (!token) return res.json({ message: 'Queue is empty' });
 
   // Notify patient via WhatsApp
-  whatsappService.sendTurnAlert(token.patientPhone, {
+  await whatsappService.sendTurnAlert(token.patientPhone, {
     tokenNumber: token.tokenNumber,
     ahead: 0,
   });
 
   // Also notify the next 2 patients so they come to the clinic
-  notifyUpcoming(clinicId, doctorId, token.tokenNumber);
+  await notifyUpcoming(clinicId, doctorId, token.tokenNumber);
 
   res.json({ token });
 }
@@ -78,14 +78,14 @@ export async function setBreak(req, res) {
   await queueService.setDoctorBreak(clinicId, doctorId, breakFrom, breakUntil);
 
   // Notify all waiting patients about the break
-  const today = new Date().toISOString().split('T')[0];
+  const today = todayInIndia();
   const waiting = await Token.find({ clinicId, doctorId, date: today, status: 'waiting' }).lean();
   const doctorName = req.doctor?.name ?? 'Doctor';
-  const until = new Date(breakUntil).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+  const until = formatTimeInIndia(breakUntil);
 
-  for (const t of waiting) {
-    whatsappService.sendBreakNotice(t.patientPhone, { doctorName, breakUntil: until });
-  }
+  await Promise.all(
+    waiting.map((t) => whatsappService.sendBreakNotice(t.patientPhone, { doctorName, breakUntil: until }))
+  );
 
   res.json({ message: 'Break set, patients notified' });
 }
@@ -98,7 +98,7 @@ export async function endBreak(req, res) {
 }
 
 async function notifyUpcoming(clinicId, doctorId, currentTokenNumber) {
-  const today = new Date().toISOString().split('T')[0];
+  const today = todayInIndia();
   const upcoming = await Token.find({
     clinicId,
     doctorId,
@@ -110,10 +110,9 @@ async function notifyUpcoming(clinicId, doctorId, currentTokenNumber) {
     .limit(2)
     .lean();
 
-  upcoming.forEach((t, i) => {
-    whatsappService.sendTurnAlert(t.patientPhone, {
-      tokenNumber: t.tokenNumber,
-      ahead: i + 1,
-    });
-  });
+  await Promise.all(
+    upcoming.map((t, i) =>
+      whatsappService.sendTurnAlert(t.patientPhone, { tokenNumber: t.tokenNumber, ahead: i + 1 })
+    )
+  );
 }

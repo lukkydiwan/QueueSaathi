@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
-import { io } from 'socket.io-client';
+import { useState, useCallback } from 'react';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useLive } from '../hooks/useLive.js';
+import LiveBadge from '../components/LiveBadge.jsx';
 import TokenCard from '../components/TokenCard.jsx';
 
 export default function AdminDashboard() {
@@ -18,25 +19,11 @@ export default function AdminDashboard() {
     setLoading(false);
   }, [staff.clinicId]);
 
-  useEffect(() => {
-    fetchAll();
-
-    const socket = io({ transports: ['websocket'] });
-
-    // Join all doctor rooms for this clinic
-    socket.emit('join:clinic', { clinicId: staff.clinicId });
-
-    socket.on('token:new', fetchAll);
-    socket.on('token:called', fetchAll);
-    socket.on('token:completed', fetchAll);
-    socket.on('token:skipped', fetchAll);
-    socket.on('token:held', fetchAll);
-    socket.on('token:unhold', fetchAll);
-    socket.on('token:payment_updated', fetchAll);
-    socket.on('doctor:available', fetchAll);
-
-    return () => socket.disconnect();
-  }, [staff.clinicId]);
+  const liveStatus = useLive({
+    token: staff.token,
+    join: ['join:clinic', { clinicId: staff.clinicId }],
+    onChange: fetchAll,
+  });
 
   async function markPaid(tokenId) {
     await axios.patch(`/api/queue/token/${tokenId}/paid`, {}, { headers });
@@ -53,10 +40,13 @@ export default function AdminDashboard() {
           <h1 className="font-bold text-sky-600 text-lg">QueueSaathi</h1>
           <p className="text-xs text-slate-500">{staff.name} · Reception · {staff.clinicName}</p>
         </div>
-        <button onClick={logout}
-          className="border border-slate-300 text-slate-600 text-sm px-4 py-1.5 rounded-lg hover:bg-slate-50">
-          Logout
-        </button>
+        <div className="flex items-center gap-3">
+          <LiveBadge status={liveStatus} />
+          <button onClick={logout}
+            className="border border-slate-300 text-slate-600 text-sm px-4 py-1.5 rounded-lg hover:bg-slate-50">
+            Logout
+          </button>
+        </div>
       </header>
 
       <main className="max-w-3xl mx-auto px-4 py-6 space-y-6">

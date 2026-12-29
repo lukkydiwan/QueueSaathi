@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { indiaTimeToday } from '../lib/time.js';
 
 export default function BreakModal({ onConfirm, onClose }) {
   const [from, setFrom] = useState('');
@@ -6,8 +7,7 @@ export default function BreakModal({ onConfirm, onClose }) {
 
   function handleSubmit(e) {
     e.preventDefault();
-    const today = new Date().toISOString().split('T')[0];
-    onConfirm(new Date(`${today}T${from}`), new Date(`${today}T${until}`));
+    onConfirm(indiaTimeToday(from), indiaTimeToday(until));
     onClose();
   }
 

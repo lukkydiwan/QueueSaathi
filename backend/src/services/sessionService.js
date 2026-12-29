@@ -13,7 +13,7 @@ export async function getSession(phone) {
 }
 
 export async function setSession(phone, data) {
-  await redis.set(key(phone), JSON.stringify(data), { EX: SESSION_TTL });
+  await redis.set(key(phone), JSON.stringify(data), SESSION_TTL);
 }
 
 export async function clearSession(phone) {

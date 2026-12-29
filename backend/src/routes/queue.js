@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import * as queueController from '../controllers/queueController.js';
 import { requireAuth, requireClinic } from '../middleware/auth.js';
+import { asyncHandler } from '../middleware/errors.js';
 
 const router = Router();
 
@@ -10,15 +11,15 @@ router.use((req, res, next) => {
   next();
 });
 
-router.get('/:clinicId/all/queues', requireAuth, requireClinic, queueController.getAllQueues);
-router.get('/:clinicId/:doctorId', requireAuth, requireClinic, queueController.getQueue);
-router.post('/:clinicId/:doctorId/next', requireAuth, requireClinic, queueController.callNext);
-router.patch('/token/:tokenId/complete', requireAuth, queueController.completeToken);
-router.patch('/token/:tokenId/skip', requireAuth, queueController.skipToken);
-router.patch('/token/:tokenId/hold', requireAuth, queueController.holdToken);
-router.patch('/token/:tokenId/unhold', requireAuth, queueController.unholdToken);
-router.patch('/token/:tokenId/paid', requireAuth, queueController.markPaid);
-router.post('/:clinicId/:doctorId/break', requireAuth, requireClinic, queueController.setBreak);
-router.post('/:clinicId/:doctorId/available', requireAuth, requireClinic, queueController.endBreak);
+router.get('/:clinicId/all/queues', requireAuth, requireClinic, asyncHandler(queueController.getAllQueues));
+router.get('/:clinicId/:doctorId', requireAuth, requireClinic, asyncHandler(queueController.getQueue));
+router.post('/:clinicId/:doctorId/next', requireAuth, requireClinic, asyncHandler(queueController.callNext));
+router.patch('/token/:tokenId/complete', requireAuth, asyncHandler(queueController.completeToken));
+router.patch('/token/:tokenId/skip', requireAuth, asyncHandler(queueController.skipToken));
+router.patch('/token/:tokenId/hold', requireAuth, asyncHandler(queueController.holdToken));
+router.patch('/token/:tokenId/unhold', requireAuth, asyncHandler(queueController.unholdToken));
+router.patch('/token/:tokenId/paid', requireAuth, asyncHandler(queueController.markPaid));
+router.post('/:clinicId/:doctorId/break', requireAuth, requireClinic, asyncHandler(queueController.setBreak));
+router.post('/:clinicId/:doctorId/available', requireAuth, requireClinic, asyncHandler(queueController.endBreak));
 
 export default router;

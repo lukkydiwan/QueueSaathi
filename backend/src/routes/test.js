@@ -1,7 +1,8 @@
 import { fileURLToPath } from 'node:url';
 import { Router } from 'express';
 import { processIncomingForTest } from '../controllers/webhookController.js';
-import { testOutbox } from '../services/whatsappService.js';
+import { clearOutbox, readOutbox } from '../services/whatsappService.js';
+import { asyncHandler } from '../middleware/errors.js';
 import Clinic from '../models/Clinic.js';
 
 const router = Router();
@@ -15,7 +16,7 @@ router.use((req, res, next) => {
 });
 
 // Simulate patient sending a WhatsApp message
-router.post('/message', async (req, res) => {
+router.post('/message', asyncHandler(async (req, res) => {
   const { from, text, clinicWhatsapp } = req.body;
   if (!from || !text || !clinicWhatsapp) {
     return res.status(400).json({ error: 'from, text, clinicWhatsapp required' });
@@ -23,33 +24,33 @@ router.post('/message', async (req, res) => {
   const io = req.app.get('io');
   await processIncomingForTest(from, text, clinicWhatsapp, io);
   res.json({ ok: true });
-});
+}));
 
 // Get all messages sent TO a patient (for test UI polling)
-router.get('/outbox', (req, res) => {
-  res.json({ messages: testOutbox });
-});
+router.get('/outbox', asyncHandler(async (req, res) => {
+  res.json({ messages: await readOutbox() });
+}));
 
 // Clear outbox and session (useful when starting a fresh test)
-router.post('/outbox/clear', async (req, res) => {
-  testOutbox.length = 0;
+router.post('/outbox/clear', asyncHandler(async (req, res) => {
+  await clearOutbox();
   res.json({ ok: true });
-});
+}));
 
-router.post('/session/clear', async (req, res) => {
+router.post('/session/clear', asyncHandler(async (req, res) => {
   const { from } = req.body;
   if (from) {
     const { clearSession } = await import('../services/sessionService.js');
     await clearSession(from);
   }
   res.json({ ok: true });
-});
+}));
 
 // List registered clinics (handy for picking clinicWhatsapp)
-router.get('/clinics', async (req, res) => {
+router.get('/clinics', asyncHandler(async (req, res) => {
   const clinics = await Clinic.find({}, 'name whatsappNumber doctors').lean();
   res.json({ clinics });
-});
+}));
 
 // Serve the test chat UI
 router.get('/chat', (req, res) => {

@@ -1,4 +1,5 @@
 import axios from 'axios';
+import redis from '../config/redis.js';
 import logger from '../utils/logger.js';
 
 const BASE_URL = () => `https://graph.facebook.com/v19.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`;
@@ -6,7 +7,9 @@ const BASE_URL = () => `https://graph.facebook.com/v19.0/${process.env.WHATSAPP_
 const TEST_MODE = process.env.WHATSAPP_TEST_MODE === 'true';
 
 // In test mode messages are stored so the /test/chat endpoint can surface them
-export const testOutbox = [];
+const OUTBOX_KEY = 'test:outbox';
+export const readOutbox = async () => (await redis.list(OUTBOX_KEY)).map((entry) => JSON.parse(entry));
+export const clearOutbox = () => redis.del(OUTBOX_KEY);
 
 const headers = () => ({
   Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`,
@@ -16,23 +19,18 @@ const headers = () => ({
 export async function sendMessage(to, text) {
   if (TEST_MODE) {
     const msg = { to, text, at: new Date().toISOString() };
-    testOutbox.push(msg);
-    // Keep only last 50
-    if (testOutbox.length > 50) testOutbox.shift();
-    console.log(`\n📲 [WA → ${to}]\n${text}\n${'─'.repeat(40)}`);
+    await redis.append(OUTBOX_KEY, JSON.stringify(msg), 50, 86400);
     return;
   }
   try {
-    logger.info('WA send', { to, url: BASE_URL() });
-    const res = await axios.post(BASE_URL(), {
+    await axios.post(BASE_URL(), {
       messaging_product: 'whatsapp',
       to,
       type: 'text',
       text: { body: text },
-    }, { headers: headers() });
-    logger.info('WA send ok', { status: res.status });
+    }, { headers: headers(), timeout: 10_000 });
   } catch (err) {
-    logger.error('WhatsApp send failed', { to, error: err.response?.data ?? err.message });
+    logger.error('WhatsApp send failed', { error: err.response?.data ?? err.message });
   }
 }
 
