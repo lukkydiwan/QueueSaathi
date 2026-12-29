@@ -8,12 +8,17 @@ import WalkInDialog from './WalkInDialog.jsx';
 
 const waitLabel = ({ ahead, waitMins }) => (ahead === 0 ? 'Next' : `about ${waitMins} min`);
 
-/** Everything needed to run one doctor's queue. Used by the doctor, reception and demo screens. */
-export default function QueuePanel({ queue, actions, busy, error, onClearError }) {
+/**
+ * Everything needed to run one doctor's queue. Used by the doctor, reception and demo screens.
+ * `youPhone` marks the demo visitor's own token.
+ */
+export default function QueuePanel({ queue, actions, busy, error, onClearError, youPhone }) {
   const { doctor, current, tokens } = queue;
   const [dialog, setDialog] = useState(null); // 'break' | 'walk-in' | 'finish-first'
   const waiting = tokens.filter((token) => token.status === 'waiting');
   const held = tokens.filter((token) => token.status === 'held');
+
+  const isYou = (token) => Boolean(youPhone) && token.patientPhone === youPhone;
 
   const open = (name) => {
     onClearError();
@@ -56,7 +61,7 @@ export default function QueuePanel({ queue, actions, busy, error, onClearError }
       <section aria-labelledby={`now-${doctor.id}`}>
         <h3 id={`now-${doctor.id}`} className="mb-2 text-sm font-semibold">With the doctor now</h3>
         {current ? (
-          <TokenSlip token={current} tone="current">
+          <TokenSlip token={current} tone="current" isYou={isYou(current)}>
             <div className="flex flex-wrap gap-2">
               {payButton(current)}
               <button type="button" disabled={busy} onClick={() => actions.complete(current.id)} className="btn-primary">Done</button>
@@ -96,7 +101,7 @@ export default function QueuePanel({ queue, actions, busy, error, onClearError }
           <ol className="space-y-2">
             {waiting.map((token) => (
               <li key={token.id}>
-                <TokenSlip token={token}>
+                <TokenSlip token={token} isYou={isYou(token)}>
                   <div className="flex items-center gap-3">
                     <span className="text-sm text-muted">{waitLabel(token)}</span>
                     {payButton(token)}
@@ -114,7 +119,7 @@ export default function QueuePanel({ queue, actions, busy, error, onClearError }
           <ul className="space-y-2">
             {held.map((token) => (
               <li key={token.id}>
-                <TokenSlip token={token} tone="held">
+                <TokenSlip token={token} tone="held" isYou={isYou(token)}>
                   <div className="flex flex-wrap gap-2">
                     {payButton(token)}
                     <button type="button" disabled={busy} onClick={() => actions.unhold(token.id)} className="btn-secondary">Resume</button>

@@ -9,7 +9,9 @@ function getClient() {
 /** Whether to send this clinic's patients a payment link. */
 export function usesRazorpay(clinic) {
   const { RAZORPAY_KEY_ID: keyId, RAZORPAY_KEY_SECRET: secret } = process.env;
-  return Boolean(keyId && secret) && clinic.settings.paymentMode === 'razorpay';
+  if (!keyId || !secret) return false;
+  // A demo may only ever use Razorpay's test mode, whatever keys the server has.
+  return clinic.isDemo ? keyId.startsWith('rzp_test_') : clinic.settings.paymentMode === 'razorpay';
 }
 
 export function createPaymentLink({ token, patientPhone }) {

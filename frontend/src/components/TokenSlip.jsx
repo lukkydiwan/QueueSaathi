@@ -8,7 +8,7 @@ function Tag({ className, children }) {
 }
 
 /** One patient, drawn like the paper token a clinic hands out: number stub, tear line, details. */
-export default function TokenSlip({ token, tone = 'plain', children }) {
+export default function TokenSlip({ token, tone = 'plain', isYou = false, children }) {
   const payment = PAYMENT[token.paymentStatus];
   const tones = {
     plain: { card: 'border-line bg-white', stub: 'text-ink' },
@@ -29,6 +29,7 @@ export default function TokenSlip({ token, tone = 'plain', children }) {
           <p className="break-words font-semibold">{token.patientName}</p>
           <p className="text-sm text-muted">{token.patientPhone ?? 'No phone number'}</p>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {isYou && <Tag className="bg-teal-700 text-white">You</Tag>}
             <Tag className="bg-slate-100 text-slate-800">{token.source === 'walk-in' ? 'Walk-in' : 'WhatsApp'}</Tag>
             {payment && (
               <Tag className={payment.className}>

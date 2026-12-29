@@ -2,7 +2,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { io as connect } from 'socket.io-client';
-import { startTestServer } from './helpers.js';
+import { createClinic, startTestServer } from './helpers.js';
 
 let app;
 before(async () => { app = await startTestServer(1); });
@@ -63,4 +63,15 @@ test('long-polling is refused', async () => {
     socket.on('connect_error', reject);
   }));
   socket.close();
+});
+
+test('people who share an IP address do not use up each other’s requests', async () => {
+  const [one, two] = await Promise.all([createClinic(), createClinic()]);
+  const remaining = async (c) => {
+    const { headers } = await app.request('GET', `/api/queue/${c.clinicId}/all/queues`, { token: c.reception });
+    return Number(headers.get('ratelimit-remaining'));
+  };
+  const first = await remaining(one);
+  assert.equal(await remaining(one), first - 1);
+  assert.equal(await remaining(two), first);
 });

@@ -6,7 +6,10 @@ const minutesFromNow = (minutes) => clockInIndia(new Date(Date.now() + minutes *
 
 export default function BreakDialog({ onConfirm, onClose }) {
   const [from, setFrom] = useState(() => minutesFromNow(0));
-  const [until, setUntil] = useState(() => minutesFromNow(30));
+  const [until, setUntil] = useState(() => {
+    const soon = minutesFromNow(30);
+    return soon > from ? soon : '23:59'; // close to midnight
+  });
   const isBackwards = until <= from;
 
   function handleSubmit(event) {

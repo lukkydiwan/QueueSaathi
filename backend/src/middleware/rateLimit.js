@@ -13,10 +13,11 @@ export async function countAttempt({ name, key, max, windowSec, message }) {
 
 export const clearAttempts = (name, key) => redis.del(`limit:${name}:${key}`);
 
-export function rateLimit(options) {
+/** Counts by IP address, or by whatever `keyFor(req)` returns. */
+export function rateLimit({ keyFor = (req) => req.ip, ...options }) {
   return asyncHandler(async (req, res, next) => {
     try {
-      const { remaining, ttl } = await countAttempt({ ...options, key: req.ip });
+      const { remaining, ttl } = await countAttempt({ ...options, key: keyFor(req) });
       res.set({ 'RateLimit-Limit': options.max, 'RateLimit-Remaining': remaining, 'RateLimit-Reset': ttl });
     } catch (err) {
       if (err.details?.retryAfter) res.set('Retry-After', String(err.details.retryAfter));

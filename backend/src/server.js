@@ -10,11 +10,23 @@ import { setSocketServer } from './services/events.js';
 import { setupSocket } from './socket/index.js';
 import { asyncHandler, errorHandler, notFound } from './middleware/errors.js';
 import { rateLimit } from './middleware/rateLimit.js';
+import { bearerToken, verifyDemoToken, verifyStaffToken } from './utils/tokens.js';
 import webhookRouter from './routes/webhook.js';
 import queueRouter from './routes/queue.js';
 import authRouter from './routes/auth.js';
 import razorpayWebhookRouter from './routes/razorpayWebhook.js';
 import exemptRouter from './routes/exempt.js';
+import demoRouter from './routes/demo.js';
+
+/**
+ * A clinic's staff, or several demo visitors in one office, share an IP address. Anyone with a
+ * valid token gets their own allowance, and everyone else is counted by address.
+ */
+function sessionOrIp(req) {
+  const token = bearerToken(req);
+  const session = verifyStaffToken(token) ?? verifyDemoToken(token);
+  return session ? `${session.clinicId}:${session.staffId ?? 'visitor'}` : req.ip;
+}
 
 /** Builds the HTTP server with Express and Socket.IO attached. It does not listen. */
 export function createServer() {
@@ -58,11 +70,12 @@ export function createServer() {
   app.use('/api/webhook/razorpay', razorpayWebhookRouter);
   app.use('/api/webhook', webhookRouter);
 
-  app.use('/api', rateLimit({ name: 'api', max: 120, windowSec: 60 }));
+  app.use('/api', rateLimit({ name: 'api', max: 240, windowSec: 60, keyFor: sessionOrIp }));
   app.use(express.json({ limit: '20kb' }));
   app.use('/api/auth', authRouter);
   app.use('/api/queue', queueRouter);
   app.use('/api/exempt', exemptRouter);
+  app.use('/api/demo', demoRouter);
 
   app.use(notFound);
   app.use(errorHandler);

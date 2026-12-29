@@ -25,12 +25,16 @@ const tokenSchema = new mongoose.Schema(
     },
     amount: { type: Number, default: 0 },
     paymentOrderId: String, // Razorpay payment link id, used to match the webhook
+    expiresAt: Date,
   },
   { timestamps: true }
 );
 
 // Fast lookup: clinic + doctor + date + status is the hot query
 tokenSchema.index({ clinicId: 1, doctorId: 1, date: 1, status: 1 });
+
+// Demo data only: MongoDB deletes it after expiresAt. Real records never have the field.
+tokenSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 // The database, not application code, has the final say on these three rules. Two functions can
 // both check and both pass, but only one of them can write.

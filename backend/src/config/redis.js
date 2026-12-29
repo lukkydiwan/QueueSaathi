@@ -83,7 +83,10 @@ export async function closeRedis() {
 async function disconnect() {
   const old = clients;
   clients = null;
-  if (old) await Promise.allSettled([old.pub.disconnect(), old.sub.disconnect()]);
+  if (!old) return;
+  // quit() lets commands that are still in flight finish, such as the Socket.IO adapter's
+  // unsubscribes. A client that never connected has nothing to finish and can only be dropped.
+  await Promise.allSettled([old.pub, old.sub].map((client) => (client.isReady ? client.quit() : client.disconnect())));
 }
 
 // Each script is atomic, so two functions can never read the same value and both act on it.

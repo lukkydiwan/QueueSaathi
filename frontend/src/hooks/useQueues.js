@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorMessage, isSignedOut, withToken } from '../lib/api.js';
+import { coalesce } from '../lib/coalesce.js';
 
 /**
  * The live state of one doctor's queue, or of every queue in the clinic when doctorId is not
@@ -10,22 +11,19 @@ export function useQueues({ clinicId, doctorId, token, onSignedOut }) {
   const [loadError, setLoadError] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const latest = useRef(0);
   const signedOut = useRef(onSignedOut);
   signedOut.current = onSignedOut;
 
-  const refresh = useCallback(async () => {
-    const request = (latest.current += 1);
+  const refresh = useMemo(() => coalesce(async () => {
     try {
       const { data } = await api.get(`/queue/${clinicId}/${doctorId ?? 'all/queues'}`, withToken(token));
-      if (request !== latest.current) return; // a newer answer is on its way
       setQueues(data.queues ?? [data.queue]);
       setLoadError(null);
     } catch (err) {
       if (isSignedOut(err)) signedOut.current();
-      else if (request === latest.current) setLoadError(errorMessage(err));
+      else setLoadError(errorMessage(err));
     }
-  }, [clinicId, doctorId, token]);
+  }), [clinicId, doctorId, token]);
 
   // A break starts and ends by the clock, with no event from the server.
   useEffect(() => {
