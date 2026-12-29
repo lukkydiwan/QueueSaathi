@@ -11,6 +11,7 @@ import { setSocketServer } from './services/events.js';
 import { setupSocket } from './socket/index.js';
 import { asyncHandler, errorHandler, notFound } from './middleware/errors.js';
 import { rateLimit } from './middleware/rateLimit.js';
+import logger from './utils/logger.js';
 import { bearerToken, verifyDemoToken, verifyStaffToken } from './utils/tokens.js';
 import webhookRouter from './routes/webhook.js';
 import queueRouter from './routes/queue.js';
@@ -27,6 +28,19 @@ function sessionOrIp(req) {
   const token = bearerToken(req);
   const session = verifyStaffToken(token) ?? verifyDemoToken(token);
   return session ? `${session.clinicId}:${session.staffId ?? 'visitor'}` : req.ip;
+}
+
+/** Logs how many addresses the first forwarded request carried. It should equal the hops trusted. */
+function logProxiesOnce(trusted) {
+  let logged = false;
+  return (req, res, next) => {
+    const forwarded = req.headers['x-forwarded-for'];
+    if (!logged && forwarded) {
+      logged = true;
+      logger.info('Proxies in front of the app', { trusted, addresses: forwarded.split(',').length });
+    }
+    next();
+  };
 }
 
 /**
@@ -50,7 +64,9 @@ export function createServer({ siteDir } = {}) {
 
   // How many proxies the host puts in front of the app. Too many would let a client choose its
   // own IP address, and too few would make all visitors share the proxy's address.
-  app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS || (process.env.VERCEL ? 1 : 0)));
+  const hops = Number(process.env.TRUST_PROXY_HOPS || (process.env.VERCEL ? 1 : 0));
+  app.set('trust proxy', hops);
+  if (hops > 0) app.use(logProxiesOnce(hops));
   app.disable('etag'); // queue responses are live data
 
   // Older Safari versions do not count a WebSocket to the same host as 'self'.

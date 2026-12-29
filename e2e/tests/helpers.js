@@ -44,3 +44,24 @@ export function watchForErrors(page) {
   });
   return problems;
 }
+
+/**
+ * Times a booking inside the page, from the click on "Yes" until the token is on the doctor's
+ * side. Playwright's own checks run at growing intervals, so they would round the time up.
+ */
+export async function timeBooking(page, tokenName) {
+  await page.evaluate((name) => {
+    window.bookingTime = new Promise((resolve) => {
+      document.addEventListener('click', (event) => {
+        if (event.target.closest('button')?.textContent.trim() !== 'Yes') return;
+        const clicked = performance.now();
+        new MutationObserver((changes, observer) => {
+          if (!document.querySelector(`article[aria-label="${name}"]`)) return;
+          observer.disconnect();
+          resolve(Math.round(performance.now() - clicked));
+        }).observe(document.body, { childList: true, subtree: true, attributes: true });
+      }, true);
+    });
+  }, tokenName);
+  return () => page.evaluate(() => window.bookingTime);
+}

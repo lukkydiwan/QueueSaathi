@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { demoPage, watchForErrors } from './helpers.js';
+import { demoPage, timeBooking, watchForErrors } from './helpers.js';
 
 test('book as a patient, get called, and finish the visit', async ({ page }) => {
   const problems = watchForErrors(page);
@@ -11,12 +11,14 @@ test('book as a patient, get called, and finish the visit', async ({ page }) => 
   await expect(demo.current.getByRole('article', { name: 'Token 2, Ramesh Gupta' })).toBeVisible();
 
   // Book, and see the token on the doctor's side.
+  const elapsed = await timeBooking(page, 'Token 5, Asha Verma');
   await demo.book('Asha Verma');
-  const shown = Date.now();
   await demo.show('Doctor');
   const mine = demo.waiting.getByRole('article', { name: 'Token 5, Asha Verma' });
   await expect(mine).toBeVisible();
-  console.log(`Token on the doctor's side ${Date.now() - shown} ms after pressing Yes`);
+  const ms = await elapsed();
+  console.log(`Token on the doctor's side ${ms} ms after pressing Yes`);
+  expect(ms).toBeLessThan(2000);
   await expect(mine.getByText('You', { exact: true })).toBeVisible();
   await expect(mine.getByText('WhatsApp', { exact: true })).toBeVisible();
 
