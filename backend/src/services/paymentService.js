@@ -1,44 +1,27 @@
 import Razorpay from 'razorpay';
-import crypto from 'crypto';
-import logger from '../utils/logger.js';
 
-let razorpay = null;
+let client = null;
 function getClient() {
-  if (!razorpay) {
-    razorpay = new Razorpay({
-      key_id: process.env.RAZORPAY_KEY_ID,
-      key_secret: process.env.RAZORPAY_KEY_SECRET,
-    });
-  }
-  return razorpay;
+  client ??= new Razorpay({ key_id: process.env.RAZORPAY_KEY_ID, key_secret: process.env.RAZORPAY_KEY_SECRET });
+  return client;
 }
 
-export async function createPaymentLink({ amount, patientPhone, patientName, tokenId }) {
-  const client = getClient();
-  const link = await client.paymentLink.create({
-    amount: amount * 100, // paise
+/** Whether to send this clinic's patients a payment link. */
+export function usesRazorpay(clinic) {
+  const { RAZORPAY_KEY_ID: keyId, RAZORPAY_KEY_SECRET: secret } = process.env;
+  if (!keyId || !secret) return false;
+  // A demo may only ever use Razorpay's test mode, whatever keys the server has.
+  return clinic.isDemo ? keyId.startsWith('rzp_test_') : clinic.settings.paymentMode === 'razorpay';
+}
+
+export function createPaymentLink({ token, patientPhone }) {
+  return getClient().paymentLink.create({
+    amount: token.amount * 100, // paise
     currency: 'INR',
     accept_partial: false,
-    description: `Consultation fee — Token #${tokenId}`,
-    customer: {
-      name: patientName,
-      contact: `+${patientPhone}`,
-    },
+    description: `Consultation fee, token ${token.tokenNumber}`,
+    customer: { name: token.patientName, contact: `+${patientPhone}` },
     notify: { sms: false, email: false },
-    reference_id: tokenId.toString(),
-    callback_method: 'get',
+    reference_id: token.id,
   });
-  return link; // { id, short_url, ... }
-}
-
-export function verifyWebhookSignature(rawBody, signature) {
-  const expected = crypto
-    .createHmac('sha256', process.env.RAZORPAY_WEBHOOK_SECRET)
-    .update(rawBody)
-    .digest('hex');
-  return expected === signature;
-}
-
-export function isConfigured() {
-  return Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
 }

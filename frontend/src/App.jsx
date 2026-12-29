@@ -1,34 +1,29 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider, useAuth } from './context/AuthContext.jsx';
-import Login from './pages/Login.jsx';
-import Dashboard from './pages/Dashboard.jsx';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { AuthProvider, homeFor, useAuth } from './context/AuthContext.jsx';
 import AdminDashboard from './pages/AdminDashboard.jsx';
+import Dashboard from './pages/Dashboard.jsx';
+import Demo from './pages/Demo.jsx';
+import Landing from './pages/Landing.jsx';
+import Login from './pages/Login.jsx';
+import NotFound from './pages/NotFound.jsx';
 
-function PrivateRoute({ children }) {
-  const { staff } = useAuth();
-  return staff ? children : <Navigate to="/login" replace />;
-}
-
-function HomeRedirect() {
+/** Shows a staff page only to the role it is for. */
+function StaffRoute({ path, children }) {
   const { staff } = useAuth();
   if (!staff) return <Navigate to="/login" replace />;
-  return staff.role === 'admin'
-    ? <Navigate to="/admin" replace />
-    : <Navigate to="/dashboard" replace />;
+  return homeFor(staff) === path ? children : <Navigate to={homeFor(staff)} replace />;
 }
 
 export default function App() {
   return (
     <AuthProvider>
       <Routes>
+        <Route path="/" element={<Landing />} />
+        <Route path="/demo" element={<Demo />} />
         <Route path="/login" element={<Login />} />
-        <Route path="/dashboard" element={
-          <PrivateRoute><Dashboard /></PrivateRoute>
-        } />
-        <Route path="/admin" element={
-          <PrivateRoute><AdminDashboard /></PrivateRoute>
-        } />
-        <Route path="*" element={<HomeRedirect />} />
+        <Route path="/dashboard" element={<StaffRoute path="/dashboard"><Dashboard /></StaffRoute>} />
+        <Route path="/admin" element={<StaffRoute path="/admin"><AdminDashboard /></StaffRoute>} />
+        <Route path="*" element={<NotFound />} />
       </Routes>
     </AuthProvider>
   );

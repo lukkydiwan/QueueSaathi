@@ -1,32 +1,48 @@
 import { Router } from 'express';
-import jwt from 'jsonwebtoken';
-import Staff from '../models/Staff.js';
 import Clinic from '../models/Clinic.js';
+import Staff from '../models/Staff.js';
+import { asyncHandler } from '../middleware/errors.js';
+import { clearAttempts, countAttempt, rateLimit } from '../middleware/rateLimit.js';
+import { HttpError } from '../utils/httpError.js';
+import { hashPin, verifyNothing, verifyPin } from '../utils/pin.js';
+import { signStaffToken } from '../utils/tokens.js';
+import * as validate from '../utils/validate.js';
 
 const router = Router();
 
-router.post('/login', async (req, res) => {
-  const { phone, pin } = req.body;
-  const staff = await Staff.findOne({ phone });
-  if (!staff || !staff.verifyPin(pin)) {
-    return res.status(401).json({ error: 'Invalid credentials' });
-  }
+const WINDOW_SEC = 15 * 60;
+const message = 'Too many login attempts. Please wait 15 minutes and try again.';
 
-  const clinic = await Clinic.findById(staff.clinicId).lean();
-  const token = jwt.sign(
-    { staffId: staff._id, clinicId: staff.clinicId, role: staff.role, doctorId: staff.doctorId },
-    process.env.JWT_SECRET,
-    { expiresIn: '12h' }
-  );
+router.post(
+  '/login',
+  rateLimit({ name: 'login-ip', max: 30, windowSec: WINDOW_SEC, message }),
+  asyncHandler(async (req, res) => {
+    const phone = validate.phone(req.body.phone);
+    const pin = validate.pin(req.body.pin);
+    // A 4-digit PIN has only 10,000 values, so attempts per account matter more than hashing.
+    await countAttempt({ name: 'login-phone', key: phone, max: 5, windowSec: WINDOW_SEC, message });
 
-  res.json({
-    token,
-    name: staff.name,
-    role: staff.role,
-    clinicId: staff.clinicId.toString(),
-    clinicName: clinic?.name,
-    doctorId: staff.doctorId?.toString(),
-  });
-});
+    const staff = await Staff.findOne({ phone });
+    const { valid, needsRehash } = staff?.pin ? await verifyPin(pin, staff.pin) : await verifyNothing(pin);
+    const clinic = staff && valid ? await Clinic.findById(staff.clinicId).lean() : null;
+    if (!clinic) throw new HttpError(401, 'Invalid phone number or PIN', 'INVALID_LOGIN');
+
+    if (needsRehash) {
+      staff.pin = await hashPin(pin);
+      await staff.save();
+    }
+    await clearAttempts('login-phone', phone);
+
+    const doctorId = staff.doctorId?.toString();
+    res.json({
+      token: signStaffToken({ staffId: staff.id, clinicId: clinic._id.toString(), role: staff.role, doctorId }),
+      name: staff.name,
+      role: staff.role,
+      clinicId: clinic._id.toString(),
+      clinicName: clinic.name,
+      doctorId,
+    });
+  })
+);
 
 export default router;

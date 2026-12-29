@@ -1,75 +1,55 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import axios from 'axios';
-import { useAuth } from '../context/AuthContext.jsx';
+import { Navigate } from 'react-router-dom';
+import { homeFor, useAuth } from '../context/AuthContext.jsx';
+import { api, errorMessage } from '../lib/api.js';
 
 export default function Login() {
-  const { login } = useAuth();
-  const navigate = useNavigate();
+  const { staff, login } = useAuth();
   const [phone, setPhone] = useState('');
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  async function handleSubmit(e) {
-    e.preventDefault();
+  if (staff) return <Navigate to={homeFor(staff)} replace />;
+
+  async function handleSubmit(event) {
+    event.preventDefault();
     setLoading(true);
     setError('');
     try {
-      const { data } = await axios.post('/api/auth/login', { phone, pin });
+      const { data } = await api.post('/auth/login', { phone, pin });
       login(data);
-      navigate(data.role === 'admin' ? '/admin' : '/dashboard');
-    } catch {
-      setError('Invalid phone or PIN');
-    } finally {
+    } catch (err) {
+      setError(errorMessage(err));
       setLoading(false);
     }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-sky-50 to-slate-100">
-      <div className="bg-white rounded-2xl shadow-lg p-8 w-full max-w-sm">
-        <div className="mb-8 text-center">
-          <h1 className="text-2xl font-bold text-sky-600">QueueSaathi</h1>
-          <p className="text-slate-500 text-sm mt-1">Staff Dashboard</p>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Phone Number</label>
+    <main className="flex min-h-screen items-center justify-center px-4">
+      <div className="card w-full max-w-sm p-6 sm:p-8">
+        <h1 className="text-2xl font-bold">Staff login</h1>
+        <p className="mt-1 text-sm text-muted">For doctors and reception at clinics using QueueSaathi.</p>
+        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+          <label className="block text-sm font-medium">
+            Phone number
             <input
-              type="tel"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="91XXXXXXXXXX"
-              required
-              className="w-full border border-slate-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-sky-400"
+              type="tel" value={phone} onChange={(e) => setPhone(e.target.value)}
+              placeholder="98765 43210" autoComplete="username" required className="field"
             />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">4-digit PIN</label>
+          </label>
+          <label className="block text-sm font-medium">
+            4-digit PIN
             <input
-              type="password"
-              value={pin}
-              onChange={(e) => setPin(e.target.value)}
-              maxLength={4}
-              placeholder="••••"
-              required
-              className="w-full border border-slate-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-sky-400"
+              type="password" value={pin} onChange={(e) => setPin(e.target.value)}
+              inputMode="numeric" pattern="\d{4}" title="Four digits" maxLength={4}
+              autoComplete="current-password" required className="field"
             />
-          </div>
-
-          {error && <p className="text-red-500 text-sm">{error}</p>}
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full bg-sky-500 hover:bg-sky-600 text-white font-semibold py-2 rounded-lg transition disabled:opacity-50"
-          >
-            {loading ? 'Logging in...' : 'Login'}
-          </button>
+          </label>
+          {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+          <button type="submit" disabled={loading} className="btn-primary w-full">{loading ? 'Logging in…' : 'Log in'}</button>
         </form>
       </div>
-    </div>
+    </main>
   );
 }

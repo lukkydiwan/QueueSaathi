@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=https://render.com/schema/render.yaml.json
+# One free web service serves the site, the API and the live connection from the same address.
+services:
+  - type: web
+    name: queuesaathi
+    runtime: node
+    plan: free
+    region: singapore
+    autoDeployTrigger: checksPass # deploy a push only after GitHub Actions passes
+    buildCommand: >-
+      npm ci --prefix backend --omit=dev &&
+      npm ci --prefix frontend --include=dev &&
+      npm run build --prefix frontend
+    startCommand: node backend/src/local.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.24.0
+      - key: TRUST_PROXY_HOPS
+        value: "3"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: queuesaathi-redis
+          property: connectionString
+      - key: MONGO_URI
+        sync: false # typed into Render when the service is created
+
+  - type: keyvalue
+    name: queuesaathi-redis
+    plan: free
+    region: singapore
+    maxmemoryPolicy: volatile-ttl
+    ipAllowList: [] # only reachable from inside Render

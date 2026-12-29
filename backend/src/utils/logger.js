@@ -1,7 +1,9 @@
 import winston from 'winston';
+import { isProduction } from '../config/env.js';
 
 const logger = winston.createLogger({
-  level: process.env.NODE_ENV === 'production' ? 'info' : 'debug',
+  level: isProduction() ? 'info' : 'debug',
+  silent: process.env.LOG_LEVEL === 'silent',
   format: winston.format.combine(
     winston.format.timestamp(),
     winston.format.printf(({ timestamp, level, message, ...meta }) => {

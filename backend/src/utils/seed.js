@@ -1,10 +1,9 @@
 import 'dotenv/config';
-import { setServers, setDefaultResultOrder } from 'dns';
-setServers(['8.8.8.8', '8.8.4.4']);
-setDefaultResultOrder('ipv4first');
+import '../config/localDns.js';
 import mongoose from 'mongoose';
 import Clinic from '../models/Clinic.js';
 import Staff from '../models/Staff.js';
+import { hashPin } from './pin.js';
 
 async function seed() {
   await mongoose.connect(process.env.MONGO_URI);
@@ -26,8 +25,8 @@ async function seed() {
     settings: {
       avgConsultMinutes: 10,
       maxDailyTokens: 100,
-      openTime: '09:00',
-      closeTime: '18:00',
+      openTime: '00:00', // equal times: always open, so you can try it at any hour
+      closeTime: '00:00',
       consultationFee: 200,
       paymentMode: 'manual', // change to 'razorpay' to test auto payment links
     },
@@ -51,7 +50,7 @@ async function seed() {
       role: acc.role,
       doctorId: acc.doctorId,
     });
-    staff.setPin(acc.pin);
+    staff.pin = await hashPin(acc.pin);
     await staff.save();
     console.log(`\nStaff: ${acc.name}`);
     console.log(`  Phone: ${acc.phone}  PIN: ${acc.pin}  Role: ${acc.role}`);

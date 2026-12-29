@@ -1,15 +1,20 @@
 import mongoose from 'mongoose';
-import { setDefaultResultOrder } from 'dns';
-import { setServers } from 'dns';
 import logger from '../utils/logger.js';
 
-// Force Google DNS — bypasses system DNS that may block Atlas SRV lookups
-setServers(['8.8.8.8', '8.8.4.4']);
-setDefaultResultOrder('ipv4first');
+let connection = null;
 
-export async function connectDB() {
-  await mongoose.connect(process.env.MONGO_URI, {
-    maxPoolSize: 10,
+/** Connects once per process. Warm functions reuse the same pool. */
+export function connectDB() {
+  connection ??= connect().catch((err) => {
+    connection = null; // let the next request try again
+    throw err;
   });
+  return connection;
+}
+
+async function connect() {
+  await mongoose.connect(process.env.MONGO_URI, { maxPoolSize: 10, serverSelectionTimeoutMS: 8000 });
+  // The unique indexes are what stop double bookings, so wait for them before taking traffic.
+  await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
   logger.info('MongoDB connected');
 }

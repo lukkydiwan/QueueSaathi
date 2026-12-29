@@ -1,24 +1,24 @@
 import { Router } from 'express';
-import * as queueController from '../controllers/queueController.js';
-import { requireAuth, requireClinic } from '../middleware/auth.js';
+import * as queue from '../controllers/queueController.js';
+import { checkClinic, checkDoctor, requireReception, requireStaff } from '../middleware/auth.js';
+import { asyncHandler } from '../middleware/errors.js';
 
 const router = Router();
 
-// Attach io to req
-router.use((req, res, next) => {
-  req.io = req.app.get('io');
-  next();
-});
+router.use(requireStaff);
+router.param('clinicId', checkClinic);
+router.param('doctorId', checkDoctor);
 
-router.get('/:clinicId/all/queues', requireAuth, requireClinic, queueController.getAllQueues);
-router.get('/:clinicId/:doctorId', requireAuth, requireClinic, queueController.getQueue);
-router.post('/:clinicId/:doctorId/next', requireAuth, requireClinic, queueController.callNext);
-router.patch('/token/:tokenId/complete', requireAuth, queueController.completeToken);
-router.patch('/token/:tokenId/skip', requireAuth, queueController.skipToken);
-router.patch('/token/:tokenId/hold', requireAuth, queueController.holdToken);
-router.patch('/token/:tokenId/unhold', requireAuth, queueController.unholdToken);
-router.patch('/token/:tokenId/paid', requireAuth, queueController.markPaid);
-router.post('/:clinicId/:doctorId/break', requireAuth, requireClinic, queueController.setBreak);
-router.post('/:clinicId/:doctorId/available', requireAuth, requireClinic, queueController.endBreak);
+router.get('/:clinicId/all/queues', requireReception, asyncHandler(queue.getAllQueues));
+router.get('/:clinicId/:doctorId', asyncHandler(queue.getQueue));
+router.post('/:clinicId/:doctorId/next', asyncHandler(queue.callNext));
+router.post('/:clinicId/:doctorId/walk-in', asyncHandler(queue.addWalkIn));
+router.post('/:clinicId/:doctorId/break', asyncHandler(queue.setBreak));
+router.post('/:clinicId/:doctorId/available', asyncHandler(queue.endBreak));
+
+for (const action of ['complete', 'hold', 'unhold', 'skip']) {
+  router.patch(`/token/:tokenId/${action}`, asyncHandler(queue.moveToken(action)));
+}
+router.patch('/token/:tokenId/paid', asyncHandler(queue.markPaid));
 
 export default router;

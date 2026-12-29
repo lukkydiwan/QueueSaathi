@@ -1,43 +1,35 @@
 import { Router } from 'express';
+import Clinic from '../models/Clinic.js';
 import Token from '../models/Token.js';
-import { verifyWebhookSignature } from '../services/paymentService.js';
+import { asyncHandler } from '../middleware/errors.js';
+import { markPaid } from '../services/queueService.js';
 import { sendMessage } from '../services/whatsappService.js';
-import logger from '../utils/logger.js';
+import { HttpError } from '../utils/httpError.js';
+import { isValidHmac } from '../utils/signature.js';
 
 const router = Router();
 
-// Razorpay sends the raw body — needs express.raw() before json parsing
-router.post('/', async (req, res) => {
-  const signature = req.headers['x-razorpay-signature'];
-  const rawBody = req.body; // Buffer, set up via express.raw() in index.js
-
-  if (!verifyWebhookSignature(rawBody, signature)) {
-    return res.sendStatus(400);
+// server.js leaves req.body as the raw bytes, which is what the signature covers.
+router.post('/', asyncHandler(async (req, res) => {
+  if (!isValidHmac(req.body, req.get('x-razorpay-signature'), process.env.RAZORPAY_WEBHOOK_SECRET)) {
+    throw new HttpError(400, 'Invalid signature', 'INVALID_SIGNATURE');
   }
 
-  res.sendStatus(200); // ack immediately
+  // A failure below returns 500 through the error handler, so Razorpay tries again.
+  const payload = JSON.parse(req.body.toString());
+  const link = payload.payload?.payment_link?.entity;
+  if (payload.event !== 'payment_link.paid' || !link?.id) return res.sendStatus(200);
 
-  try {
-    const payload = JSON.parse(rawBody.toString());
-    if (payload.event !== 'payment_link.paid') return;
-
-    const referenceId = payload.payload?.payment_link?.entity?.reference_id;
-    if (!referenceId) return;
-
-    const token = await Token.findByIdAndUpdate(
-      referenceId,
-      { paymentStatus: 'paid' },
-      { new: true }
-    );
-
-    if (token) {
-      const io = req.app.get('io');
-      io.to(`clinic:${token.clinicId}:doctor:${token.doctorId}`).emit('token:payment_updated', token);
-      sendMessage(token.patientPhone, `✅ Payment received! Token *#${token.tokenNumber}* is confirmed.`);
+  // Only a link this app created matches a token.
+  const token = await Token.findOne({ paymentOrderId: link.id }).lean();
+  if (token) {
+    const { changed } = await markPaid({ _id: token._id });
+    if (changed) {
+      const clinic = await Clinic.findById(token.clinicId).lean();
+      await sendMessage(clinic, token.patientPhone, `✅ Payment received! Token *${token.tokenNumber}* is confirmed.`);
     }
-  } catch (err) {
-    logger.error('Razorpay webhook processing error', { error: err.message });
   }
-});
+  return res.sendStatus(200);
+}));
 
 export default router;

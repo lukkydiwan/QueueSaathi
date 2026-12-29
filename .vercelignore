@@ -1,0 +1,12 @@
+# This file replaces .gitignore for uploads, so secrets are listed here too.
+.env
+.env.*
+!.env.example
+node_modules
+dist
+*.log
+.vercel
+.claude
+e2e
+QueueSaathi-demo
+backend/test

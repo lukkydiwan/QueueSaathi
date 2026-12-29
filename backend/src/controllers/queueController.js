@@ -1,119 +1,52 @@
+// Staff API. The middleware has already set req.clinic, req.staff and, where the URL names one,
+// req.doctor from the signed token.
+import { tokenScope } from '../middleware/auth.js';
 import * as queueService from '../services/queueService.js';
-import * as whatsappService from '../services/whatsappService.js';
-import Token from '../models/Token.js';
-import Clinic from '../models/Clinic.js';
-import dayjs from 'dayjs';
+import { HttpError } from '../utils/httpError.js';
+import * as validate from '../utils/validate.js';
 
 export async function getAllQueues(req, res) {
-  const { clinicId } = req.params;
-  const date = dayjs().format('YYYY-MM-DD');
-  const clinic = await Clinic.findById(clinicId).lean();
-  if (!clinic) return res.status(404).json({ error: 'Clinic not found' });
-
-  const tokens = await Token.find({
-    clinicId,
-    date,
-    status: { $in: ['waiting', 'called', 'held'] },
-  }).sort({ tokenNumber: 1 }).lean();
-
-  const queues = clinic.doctors.map((doc) => ({
-    doctor: { id: doc._id, name: doc.name, specialty: doc.specialty, isAvailable: doc.isAvailable },
-    tokens: tokens.filter((t) => t.doctorId.toString() === doc._id.toString()),
-  }));
-
-  res.json({ queues });
+  res.json({ queues: await queueService.getQueues(req.clinic) });
 }
 
 export async function getQueue(req, res) {
-  const { clinicId, doctorId } = req.params;
-  const tokens = await queueService.getQueue(clinicId, doctorId);
-  res.json({ tokens });
+  const [queue] = await queueService.getQueues(req.clinic, [req.doctor]);
+  res.json({ queue });
 }
 
 export async function callNext(req, res) {
-  const { clinicId, doctorId } = req.params;
-  const token = await queueService.callNext(clinicId, doctorId, req.io);
-  if (!token) return res.json({ message: 'Queue is empty' });
+  res.json({ token: await queueService.callNext(req.clinic, req.doctor) });
+}
 
-  // Notify patient via WhatsApp
-  whatsappService.sendTurnAlert(token.patientPhone, {
-    tokenNumber: token.tokenNumber,
-    ahead: 0,
+export async function addWalkIn(req, res) {
+  const patientName = validate.personName(req.body.patientName);
+  const patientPhone = req.body.patientPhone ? validate.phone(req.body.patientPhone) : undefined;
+  const { token, existing } = await queueService.bookToken({
+    clinic: req.clinic, doctorId: req.doctor._id, patientName, patientPhone, source: 'walk-in',
   });
-
-  // Also notify the next 2 patients so they come to the clinic
-  notifyUpcoming(clinicId, doctorId, token.tokenNumber);
-
-  res.json({ token });
+  if (existing) {
+    throw new HttpError(409, `This phone number already has token #${token.tokenNumber} today`, 'ALREADY_BOOKED');
+  }
+  res.status(201).json({ token });
 }
 
-export async function completeToken(req, res) {
-  const token = await queueService.completeToken(req.params.tokenId, req.io);
-  res.json({ token });
-}
-
-export async function skipToken(req, res) {
-  const token = await queueService.skipToken(req.params.tokenId, req.io);
-  res.json({ token });
-}
-
-export async function holdToken(req, res) {
-  const token = await queueService.holdToken(req.params.tokenId, req.io);
-  res.json({ token });
-}
-
-export async function unholdToken(req, res) {
-  const token = await queueService.unholdToken(req.params.tokenId, req.io);
-  res.json({ token });
-}
+export const moveToken = (action) => async (req, res) => {
+  res.json({ token: await queueService.moveToken(tokenScope(req), action) });
+};
 
 export async function markPaid(req, res) {
-  const token = await queueService.markPaid(req.params.tokenId, req.io);
+  const { token } = await queueService.markPaid(tokenScope(req));
   res.json({ token });
 }
 
 export async function setBreak(req, res) {
-  const { clinicId, doctorId } = req.params;
-  const { breakFrom, breakUntil } = req.body;
-  await queueService.setDoctorBreak(clinicId, doctorId, breakFrom, breakUntil);
-
-  // Notify all waiting patients about the break
-  const today = new Date().toISOString().split('T')[0];
-  const waiting = await Token.find({ clinicId, doctorId, date: today, status: 'waiting' }).lean();
-  const doctorName = req.doctor?.name ?? 'Doctor';
-  const until = new Date(breakUntil).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
-
-  for (const t of waiting) {
-    whatsappService.sendBreakNotice(t.patientPhone, { doctorName, breakUntil: until });
-  }
-
-  res.json({ message: 'Break set, patients notified' });
+  const breakFrom = validate.date(req.body.breakFrom, 'break start');
+  const breakUntil = validate.date(req.body.breakUntil, 'break end');
+  await queueService.setBreak(req.clinic, req.doctor, breakFrom, breakUntil);
+  res.json({ ok: true });
 }
 
 export async function endBreak(req, res) {
-  const { clinicId, doctorId } = req.params;
-  await queueService.setDoctorAvailable(clinicId, doctorId);
-  req.io.to(`clinic:${clinicId}:doctor:${doctorId}`).emit('doctor:available', { doctorId });
-  res.json({ message: 'Doctor is now available' });
-}
-
-async function notifyUpcoming(clinicId, doctorId, currentTokenNumber) {
-  const today = new Date().toISOString().split('T')[0];
-  const upcoming = await Token.find({
-    clinicId,
-    doctorId,
-    date: today,
-    status: 'waiting',
-    tokenNumber: { $gt: currentTokenNumber },
-  })
-    .sort({ tokenNumber: 1 })
-    .limit(2)
-    .lean();
-
-  upcoming.forEach((t, i) => {
-    whatsappService.sendTurnAlert(t.patientPhone, {
-      tokenNumber: t.tokenNumber,
-      ahead: i + 1,
-    });
-  });
+  await queueService.endBreak(req.clinic, req.doctor);
+  res.json({ ok: true });
 }
