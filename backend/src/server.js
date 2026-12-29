@@ -5,6 +5,7 @@ import { createAdapter } from '@socket.io/redis-adapter';
 import cors from 'cors';
 import helmet from 'helmet';
 import { ready } from './config/ready.js';
+import { site } from './site.js';
 import { startRedis } from './config/redis.js';
 import { setSocketServer } from './services/events.js';
 import { setupSocket } from './socket/index.js';
@@ -28,8 +29,11 @@ function sessionOrIp(req) {
   return session ? `${session.clinicId}:${session.staffId ?? 'visitor'}` : req.ip;
 }
 
-/** Builds the HTTP server with Express and Socket.IO attached. It does not listen. */
-export function createServer() {
+/**
+ * Builds the HTTP server with Express and Socket.IO attached. It does not listen.
+ * With `siteDir`, it also serves the built frontend.
+ */
+export function createServer({ siteDir } = {}) {
   const app = express();
   const server = createHttpServer(app);
   const io = new Server(server, {
@@ -44,12 +48,16 @@ export function createServer() {
   setupSocket(io);
   setSocketServer(io);
 
-  // On Vercel exactly one proxy sits in front of the function. Locally there is none, and
-  // trusting the header there would let a client choose its own IP address.
-  app.set('trust proxy', process.env.VERCEL ? 1 : false);
+  // How many proxies the host puts in front of the app. Too many would let a client choose its
+  // own IP address, and too few would make all visitors share the proxy's address.
+  app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS || (process.env.VERCEL ? 1 : 0)));
   app.disable('etag'); // queue responses are live data
 
-  app.use(helmet());
+  // Older Safari versions do not count a WebSocket to the same host as 'self'.
+  app.use(helmet({ contentSecurityPolicy: { directives: { connectSrc: ["'self'", 'wss:'] } } }));
+  // Before the database check, so the landing page works even if a database is down.
+  const pages = site(siteDir);
+  if (pages) app.use(pages);
   // The site and the API share one domain. CORS is only needed if a separate frontend is configured.
   if (process.env.FRONTEND_URL) app.use(cors({ origin: process.env.FRONTEND_URL }));
   app.use((req, res, next) => {

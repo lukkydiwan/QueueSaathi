@@ -1,5 +1,8 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import express from 'express';
 import { io as connect } from 'socket.io-client';
 import { createClinic, startTestServer } from './helpers.js';
@@ -74,4 +77,30 @@ test('people who share an IP address do not use up each other’s requests', asy
   const first = await remaining(one);
   assert.equal(await remaining(one), first - 1);
   assert.equal(await remaining(two), first);
+});
+
+test('the built site is served with a fallback to index.html, and never for the API', async () => {
+  const { site } = await import('../src/site.js');
+  const { errorHandler } = await import('../src/middleware/errors.js');
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'queuesaathi-site-'));
+  assert.equal(site(dir), null); // no build yet
+  await mkdir(path.join(dir, 'assets'));
+  await writeFile(path.join(dir, 'index.html'), 'the app');
+  await writeFile(path.join(dir, 'assets', 'app-1a2b.js'), 'the code');
+
+  const server = express().use(site(dir)).use((req, res) => res.status(404).send('api')).use(errorHandler).listen(0);
+  const get = async (url) => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}${url}`);
+    return { status: response.status, body: await response.text(), cache: response.headers.get('cache-control') };
+  };
+  try {
+    assert.deepEqual(await get('/'), { status: 200, body: 'the app', cache: 'no-cache' });
+    assert.equal((await get('/demo')).body, 'the app');
+    assert.match((await get('/assets/app-1a2b.js')).cache, /immutable/);
+    assert.equal((await get('/assets/old.js')).status, 404);
+    assert.equal((await get('/api/nope')).body, 'api');
+  } finally {
+    server.close();
+    await rm(dir, { recursive: true });
+  }
 });

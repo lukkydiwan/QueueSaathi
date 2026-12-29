@@ -23,11 +23,11 @@ export function useLive({ token, onChange }) {
     let hiddenTimer;
     refresh(); // load straight away, without waiting for the socket
 
-    // Vercel closes a connection when its function reaches the time limit. Socket.IO reconnects
-    // by itself, possibly to another function.
+    // The host may close a connection at any time: on a deploy, a restart or a time limit.
+    // Socket.IO reconnects by itself, possibly to another server.
     const socket = io({
       path: '/api/socket.io',
-      transports: ['websocket'], // long-polling does not work on Vercel Functions
+      transports: ['websocket'], // the server refuses long-polling
       auth: { token },
       reconnectionDelay: 500,
       reconnectionDelayMax: 5000,
@@ -54,7 +54,7 @@ export function useLive({ token, onChange }) {
       if (!live && document.visibilityState === 'visible') refresh();
     }, POLL_MS);
 
-    // A forgotten background tab should not keep a function running all day.
+    // A forgotten background tab should not keep a free server awake all day.
     const onVisibility = () => {
       clearTimeout(hiddenTimer);
       if (document.visibilityState === 'visible') {
