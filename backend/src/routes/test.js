@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { Router } from 'express';
 import { processIncomingForTest } from '../controllers/webhookController.js';
 import { testOutbox } from '../services/whatsappService.js';
@@ -55,6 +56,10 @@ router.get('/chat', (req, res) => {
   res.send(chatHTML());
 });
 
+router.get('/chat.js', (req, res) => {
+  res.sendFile(fileURLToPath(new URL('./test-chat-client.js', import.meta.url)));
+});
+
 function chatHTML() {
   return `<!DOCTYPE html>
 <html lang="en">
@@ -97,7 +102,7 @@ function chatHTML() {
     </div>
   </div>
 
-  <select id="clinicSelect" onchange="selectClinic()">
+  <select id="clinicSelect">
     <option value="">-- Select Clinic --</option>
   </select>
 
@@ -107,118 +112,26 @@ function chatHTML() {
   </div>
 
   <div class="quick-btns">
-    <button onclick="send('Hi')">Hi</button>
-    <button onclick="send('BOOK')">BOOK</button>
-    <button onclick="send('1')">1</button>
-    <button onclick="send('2')">2</button>
-    <button onclick="send('YES')">YES</button>
-    <button onclick="send('NO')">NO</button>
-    <button onclick="send('STATUS')">STATUS</button>
-    <button onclick="send('CANCEL')">CANCEL</button>
-    <button onclick="resetSession()" style="background:#fee2e2;border-color:#fca5a5;color:#b91c1c">↺ Reset</button>
+    <button data-message="Hi">Hi</button>
+    <button data-message="BOOK">BOOK</button>
+    <button data-message="1">1</button>
+    <button data-message="2">2</button>
+    <button data-message="YES">YES</button>
+    <button data-message="NO">NO</button>
+    <button data-message="STATUS">STATUS</button>
+    <button data-message="CANCEL">CANCEL</button>
+    <button id="reset" style="background:#fee2e2;border-color:#fca5a5;color:#b91c1c">↺ Reset</button>
   </div>
 
   <div class="messages" id="messages"></div>
 
   <div class="input-row">
-    <input id="msgInput" placeholder="Type a message..." onkeydown="if(event.key==='Enter') send()" />
-    <button onclick="send()">➤</button>
+    <input id="msgInput" placeholder="Type a message..." />
+    <button id="send">➤</button>
   </div>
 </div>
 
-<script>
-  let clinicWhatsapp = '';
-  let pollTimer;
-
-  async function loadClinics() {
-    const r = await fetch('/test/clinics');
-    const { clinics } = await r.json();
-    const sel = document.getElementById('clinicSelect');
-    clinics.forEach(c => {
-      const opt = document.createElement('option');
-      opt.value = c.whatsappNumber;
-      opt.textContent = c.name + ' (' + c.whatsappNumber + ')';
-      sel.appendChild(opt);
-    });
-    if (clinics.length >= 1) {
-      sel.value = clinics[0].whatsappNumber;
-      await selectClinic();
-    }
-  }
-
-  async function selectClinic() {
-    const sel = document.getElementById('clinicSelect');
-    clinicWhatsapp = sel.value;
-    const text = sel.options[sel.selectedIndex]?.text ?? '';
-    document.getElementById('clinicName').textContent = text.split(' (')[0] || 'Clinic';
-    document.getElementById('messages').innerHTML = '';
-    // Clear server outbox and reset counter so old messages don't bleed in
-    await fetch('/test/outbox/clear', { method: 'POST' });
-    lastSeen = 0;
-    startPolling();
-    addBubble('Connected to ' + (text.split(' (')[0] || 'clinic') + '. Tap BOOK to start.', 'recv');
-  }
-
-  async function send(text) {
-    const msg = text ?? document.getElementById('msgInput').value.trim();
-    if (!msg) return;
-    if (!clinicWhatsapp) {
-      addBubble('⚠️ Please select a clinic first from the dropdown above.', 'recv');
-      return;
-    }
-    const from = document.getElementById('fromInput').value.trim();
-
-    addBubble(msg, 'sent');
-    document.getElementById('msgInput').value = '';
-
-    await fetch('/test/message', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, text: msg, clinicWhatsapp }),
-    });
-
-    // Poll immediately for reply
-    setTimeout(pollOutbox, 400);
-  }
-
-  let lastSeen = 0;
-  async function pollOutbox() {
-    const r = await fetch('/test/outbox');
-    const { messages } = await r.json();
-    const from = document.getElementById('fromInput').value.trim();
-    const newMsgs = messages.filter((m, i) => i >= lastSeen && m.to === from);
-    newMsgs.forEach(m => addBubble(m.text, 'recv', m.at));
-    lastSeen = messages.length;
-  }
-
-  function startPolling() {
-    clearInterval(pollTimer);
-    lastSeen = 0;
-    pollTimer = setInterval(pollOutbox, 2000);
-  }
-
-  function addBubble(text, type, time) {
-    const box = document.getElementById('messages');
-    const div = document.createElement('div');
-    div.className = 'bubble ' + type;
-    const t = time ? new Date(time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
-    const safe = text.split('\\n').join('<br>').split('*').join('★');
-    div.innerHTML = safe + '<div class="time">' + t + '</div>';
-    box.appendChild(div);
-    box.scrollTop = box.scrollHeight;
-  }
-
-  async function resetSession() {
-    const from = document.getElementById('fromInput').value.trim();
-    await fetch('/test/outbox/clear', { method: 'POST' });
-    await fetch('/test/session/clear', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from }) });
-    lastSeen = 0;
-    document.getElementById('messages').innerHTML = '';
-    addBubble('Session reset. Tap BOOK to start fresh.', 'recv');
-  }
-
-  loadClinics();
-</script>
+<script src="/test/chat.js"></script>
 </body>
 </html>`;
 }
