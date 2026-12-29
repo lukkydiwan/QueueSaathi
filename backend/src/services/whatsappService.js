@@ -1,15 +1,8 @@
 import axios from 'axios';
-import redis from '../config/redis.js';
 import logger from '../utils/logger.js';
 
-const BASE_URL = () => `https://graph.facebook.com/v19.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`;
-
-const TEST_MODE = process.env.WHATSAPP_TEST_MODE === 'true';
-
-// In test mode messages are stored so the /test/chat endpoint can surface them
-const OUTBOX_KEY = 'test:outbox';
-export const readOutbox = async () => (await redis.list(OUTBOX_KEY)).map((entry) => JSON.parse(entry));
-export const clearOutbox = () => redis.del(OUTBOX_KEY);
+const API_URL = () => process.env.WHATSAPP_API_URL || 'https://graph.facebook.com/v23.0';
+const BASE_URL = () => `${API_URL()}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`;
 
 const headers = () => ({
   Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`,
@@ -17,9 +10,8 @@ const headers = () => ({
 });
 
 export async function sendMessage(to, text) {
-  if (TEST_MODE) {
-    const msg = { to, text, at: new Date().toISOString() };
-    await redis.append(OUTBOX_KEY, JSON.stringify(msg), 50, 86400);
+  if (!process.env.WHATSAPP_TOKEN || !process.env.WHATSAPP_PHONE_NUMBER_ID) {
+    logger.warn('WhatsApp is not configured, so a message was not sent');
     return;
   }
   try {

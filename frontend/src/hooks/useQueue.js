@@ -20,7 +20,6 @@ export function useQueue(clinicId, doctorId) {
 
   const liveStatus = useLive({
     token: staff?.token,
-    join: ['join:doctor', { clinicId, doctorId }],
     onChange: fetchQueue,
   });
 

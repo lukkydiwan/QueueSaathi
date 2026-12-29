@@ -3,6 +3,7 @@ import '../config/localDns.js';
 import mongoose from 'mongoose';
 import Clinic from '../models/Clinic.js';
 import Staff from '../models/Staff.js';
+import { hashPin } from './pin.js';
 
 async function seed() {
   await mongoose.connect(process.env.MONGO_URI);
@@ -49,7 +50,7 @@ async function seed() {
       role: acc.role,
       doctorId: acc.doctorId,
     });
-    staff.setPin(acc.pin);
+    staff.pin = await hashPin(acc.pin);
     await staff.save();
     console.log(`\nStaff: ${acc.name}`);
     console.log(`  Phone: ${acc.phone}  PIN: ${acc.pin}  Role: ${acc.role}`);

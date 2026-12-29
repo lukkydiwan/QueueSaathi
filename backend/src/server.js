@@ -12,7 +12,6 @@ import { rateLimit } from './middleware/rateLimit.js';
 import webhookRouter from './routes/webhook.js';
 import queueRouter from './routes/queue.js';
 import authRouter from './routes/auth.js';
-import testRouter from './routes/test.js';
 import razorpayWebhookRouter from './routes/razorpayWebhook.js';
 import exemptRouter from './routes/exempt.js';
 
@@ -63,7 +62,6 @@ export function createServer() {
   app.use('/api/auth', authRouter);
   app.use('/api/queue', queueRouter);
   app.use('/api/exempt', exemptRouter);
-  app.use('/test', testRouter);
 
   app.use(notFound);
   app.use(errorHandler);

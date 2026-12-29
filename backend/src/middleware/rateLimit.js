@@ -11,6 +11,8 @@ export async function countAttempt({ name, key, max, windowSec, message }) {
   return { remaining: max - count, ttl };
 }
 
+export const clearAttempts = (name, key) => redis.del(`limit:${name}:${key}`);
+
 export function rateLimit(options) {
   return asyncHandler(async (req, res, next) => {
     try {

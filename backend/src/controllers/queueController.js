@@ -1,14 +1,17 @@
 import * as queueService from '../services/queueService.js';
 import * as whatsappService from '../services/whatsappService.js';
 import Token from '../models/Token.js';
-import Clinic from '../models/Clinic.js';
+import redis from '../config/redis.js';
+import { doctorRoom, receptionRoom } from '../socket/rooms.js';
+import { tokenScope } from '../middleware/auth.js';
+import { HttpError } from '../utils/httpError.js';
+import * as validate from '../utils/validate.js';
 import { formatTimeInIndia, todayInIndia } from '../utils/time.js';
 
 export async function getAllQueues(req, res) {
-  const { clinicId } = req.params;
+  const { clinic } = req;
+  const clinicId = clinic._id;
   const date = todayInIndia();
-  const clinic = await Clinic.findById(clinicId).lean();
-  if (!clinic) return res.status(404).json({ error: 'Clinic not found' });
 
   const tokens = await Token.find({
     clinicId,
@@ -32,7 +35,7 @@ export async function getQueue(req, res) {
 
 export async function callNext(req, res) {
   const { clinicId, doctorId } = req.params;
-  const token = await queueService.callNext(clinicId, doctorId, req.io);
+  const token = await queueService.callNext(clinicId, doctorId, req.app.get('io'));
   if (!token) return res.json({ message: 'Queue is empty' });
 
   // Notify patient via WhatsApp
@@ -48,39 +51,45 @@ export async function callNext(req, res) {
 }
 
 export async function completeToken(req, res) {
-  const token = await queueService.completeToken(req.params.tokenId, req.io);
+  const token = await queueService.completeToken(tokenScope(req), req.app.get('io'));
+  if (!token) throw new HttpError(404, 'Token not found', 'NOT_FOUND');
   res.json({ token });
 }
 
 export async function skipToken(req, res) {
-  const token = await queueService.skipToken(req.params.tokenId, req.io);
+  const token = await queueService.skipToken(tokenScope(req), req.app.get('io'));
+  if (!token) throw new HttpError(404, 'Token not found', 'NOT_FOUND');
   res.json({ token });
 }
 
 export async function holdToken(req, res) {
-  const token = await queueService.holdToken(req.params.tokenId, req.io);
+  const token = await queueService.holdToken(tokenScope(req), req.app.get('io'));
+  if (!token) throw new HttpError(404, 'Token not found', 'NOT_FOUND');
   res.json({ token });
 }
 
 export async function unholdToken(req, res) {
-  const token = await queueService.unholdToken(req.params.tokenId, req.io);
+  const token = await queueService.unholdToken(tokenScope(req), req.app.get('io'));
+  if (!token) throw new HttpError(404, 'Token not found', 'NOT_FOUND');
   res.json({ token });
 }
 
 export async function markPaid(req, res) {
-  const token = await queueService.markPaid(req.params.tokenId, req.io);
+  const token = await queueService.markPaid(tokenScope(req), req.app.get('io'));
+  if (!token) throw new HttpError(404, 'Token not found', 'NOT_FOUND');
   res.json({ token });
 }
 
 export async function setBreak(req, res) {
   const { clinicId, doctorId } = req.params;
-  const { breakFrom, breakUntil } = req.body;
+  const breakFrom = validate.date(req.body.breakFrom, 'break start');
+  const breakUntil = validate.date(req.body.breakUntil, 'break end');
   await queueService.setDoctorBreak(clinicId, doctorId, breakFrom, breakUntil);
 
   // Notify all waiting patients about the break
   const today = todayInIndia();
   const waiting = await Token.find({ clinicId, doctorId, date: today, status: 'waiting' }).lean();
-  const doctorName = req.doctor?.name ?? 'Doctor';
+  const doctorName = req.doctor.name;
   const until = formatTimeInIndia(breakUntil);
 
   await Promise.all(
@@ -93,7 +102,8 @@ export async function setBreak(req, res) {
 export async function endBreak(req, res) {
   const { clinicId, doctorId } = req.params;
   await queueService.setDoctorAvailable(clinicId, doctorId);
-  req.io.to(`clinic:${clinicId}:doctor:${doctorId}`).emit('doctor:available', { doctorId });
+  req.app.get('io').to([doctorRoom(clinicId, doctorId), receptionRoom(clinicId)]).emit('doctor:available');
+  await redis.flush();
   res.json({ message: 'Doctor is now available' });
 }
 

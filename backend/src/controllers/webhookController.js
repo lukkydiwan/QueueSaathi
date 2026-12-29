@@ -6,6 +6,9 @@ import { sendMessage, sendTokenConfirmation } from '../services/whatsappService.
 import { getSession, setSession, clearSession } from '../services/sessionService.js';
 import { createPaymentLink, isConfigured as razorpayConfigured } from '../services/paymentService.js';
 import { todayInIndia } from '../utils/time.js';
+import redis from '../config/redis.js';
+import { HttpError } from '../utils/httpError.js';
+import { isValidHmac } from '../utils/signature.js';
 import logger from '../utils/logger.js';
 
 // WhatsApp webhook verification
@@ -13,40 +16,41 @@ export function verifyWebhook(req, res) {
   const mode = req.query['hub.mode'];
   const token = req.query['hub.verify_token'];
   const challenge = req.query['hub.challenge'];
-  if (mode === 'subscribe' && token === process.env.WHATSAPP_VERIFY_TOKEN) {
-    return res.status(200).send(challenge);
+  const expected = process.env.WHATSAPP_VERIFY_TOKEN;
+  if (expected && mode === 'subscribe' && token === expected) {
+    return res.status(200).type('text').send(String(challenge));
   }
-  res.sendStatus(403);
+  return res.sendStatus(403);
 }
 
-// Incoming WhatsApp message
+const SEEN_TTL_SEC = 24 * 60 * 60;
+
+// Incoming WhatsApp messages. All work happens before the response: a Vercel function may be
+// frozen once it has replied.
 export async function handleIncoming(req, res) {
-  // Work happens before the response: a Vercel function may be frozen once it has replied.
-  try {
-    const entry = JSON.parse(req.body.toString()).entry?.[0];
-    const change = entry?.changes?.[0];
-    const message = change?.value?.messages?.[0];
-    if (!message) return res.sendStatus(200);
+  const signature = req.get('x-hub-signature-256')?.replace(/^sha256=/, '');
+  if (!isValidHmac(req.body, signature, process.env.WHATSAPP_APP_SECRET)) {
+    throw new HttpError(403, 'Invalid signature', 'INVALID_SIGNATURE');
+  }
 
-    const from = message.from;
-    const text = (message.text?.body ?? '').trim();
-    const clinicWhatsapp = change?.value?.metadata?.display_phone_number;
-
-    const io = req.app.get('io');
-    await processMessage(from, text, clinicWhatsapp, io);
-  } catch (err) {
-    logger.error('Webhook processing error', { error: err.message });
+  const changes = (JSON.parse(req.body.toString()).entry ?? []).flatMap((entry) => entry.changes ?? []);
+  for (const { value } of changes) {
+    for (const message of value?.messages ?? []) {
+      // Meta sends a message again when it doesn't get a quick answer. Claiming the id first
+      // stops a repeat from booking twice. If our work fails, the claim is released for the retry.
+      const seen = `wa-message:${message.id}`;
+      if (!(await redis.claim(seen, SEEN_TTL_SEC))) continue;
+      try {
+        await processMessage(
+          message.from, (message.text?.body ?? '').trim(), value.metadata?.display_phone_number, req.app.get('io')
+        );
+      } catch (err) {
+        await redis.del(seen);
+        throw err;
+      }
+    }
   }
   return res.sendStatus(200);
-}
-
-// Used by /test/message route — same logic, no HTTP layer
-export async function processIncomingForTest(from, text, clinicWhatsapp, io) {
-  try {
-    await processMessage(from, text, clinicWhatsapp, io);
-  } catch (err) {
-    logger.error('Test processing error', { error: err.message });
-  }
 }
 
 async function processMessage(from, text, clinicWhatsapp, io) {

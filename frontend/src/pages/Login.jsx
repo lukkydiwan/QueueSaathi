@@ -19,8 +19,8 @@ export default function Login() {
       const { data } = await axios.post('/api/auth/login', { phone, pin });
       login(data);
       navigate(data.role === 'admin' ? '/admin' : '/dashboard');
-    } catch {
-      setError('Invalid phone or PIN');
+    } catch (err) {
+      setError(err.response?.data?.error ?? 'Can’t reach the server. Check your connection and try again.');
     } finally {
       setLoading(false);
     }

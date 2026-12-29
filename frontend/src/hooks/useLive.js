@@ -10,7 +10,7 @@ const HIDDEN_LIMIT_MS = 2 * 60 * 1000;
  * Socket events only say that something changed. The REST API stays the single source of truth,
  * so a missed event costs nothing: every reconnect refetches, and polling covers the gap.
  */
-export function useLive({ token, join, onChange }) {
+export function useLive({ token, onChange }) {
   const [status, setStatus] = useState('connecting'); // connecting | live | reconnecting
   const handler = useRef(onChange);
   handler.current = onChange;
@@ -35,7 +35,6 @@ export function useLive({ token, join, onChange }) {
     socket.on('connect', () => {
       live = true;
       setStatus('live');
-      if (join) socket.emit(...join);
       refresh();
     });
     socket.onAny(refresh);
@@ -74,7 +73,6 @@ export function useLive({ token, join, onChange }) {
       socket.off();
       socket.disconnect();
     };
-    // `join` is rebuilt on every render from values that only change with the token.
   }, [token]);
 
   return status;

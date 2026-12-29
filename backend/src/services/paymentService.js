@@ -1,6 +1,4 @@
 import Razorpay from 'razorpay';
-import crypto from 'crypto';
-import logger from '../utils/logger.js';
 
 let razorpay = null;
 function getClient() {
@@ -29,14 +27,6 @@ export async function createPaymentLink({ amount, patientPhone, patientName, tok
     callback_method: 'get',
   });
   return link; // { id, short_url, ... }
-}
-
-export function verifyWebhookSignature(rawBody, signature) {
-  const expected = crypto
-    .createHmac('sha256', process.env.RAZORPAY_WEBHOOK_SECRET)
-    .update(rawBody)
-    .digest('hex');
-  return expected === signature;
 }
 
 export function isConfigured() {

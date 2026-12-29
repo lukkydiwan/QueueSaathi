@@ -1,14 +1,15 @@
 import Token from '../models/Token.js';
 import Clinic from '../models/Clinic.js';
 import redis from '../config/redis.js';
+import { doctorRoom, receptionRoom } from '../socket/rooms.js';
 import { todayInIndia } from '../utils/time.js';
 
 const QUEUE_TTL = 86400; // 24 hours
 
 // Resolves once the event has reached Redis. A function can be frozen as soon as it responds,
 // so callers must wait for this before responding.
-async function emit(io, clinicId, doctorId, event, data) {
-  io.to([`clinic:${clinicId}:doctor:${doctorId}`, `clinic:${clinicId}:admin`]).emit(event, data);
+async function emit(io, clinicId, doctorId, event) {
+  io.to([doctorRoom(clinicId, doctorId), receptionRoom(clinicId)]).emit(event);
   await redis.flush();
 }
 
@@ -40,7 +41,7 @@ export async function bookToken({ clinicId, doctorId, patientName, patientPhone,
   const waitMins = await estimateWait(clinicId, doctorId, position);
 
   // Notify doctor dashboard live
-  if (io) await emit(io, clinicId, doctorId, 'token:new', token);
+  if (io) await emit(io, clinicId, doctorId, 'token:new');
 
   return { token, position, waitMins };
 }
@@ -56,13 +57,13 @@ export async function getQueue(clinicId, doctorId) {
   return tokens;
 }
 
-export async function markPaid(tokenId, io) {
-  const token = await Token.findByIdAndUpdate(
-    tokenId,
+export async function markPaid(scope, io) {
+  const token = await Token.findOneAndUpdate(
+    scope,
     { paymentStatus: 'paid' },
     { new: true }
   );
-  if (token && io) await emit(io, token.clinicId, token.doctorId, 'token:payment_updated', token);
+  if (token && io) await emit(io, token.clinicId, token.doctorId, 'token:payment_updated');
   return token;
 }
 
@@ -78,48 +79,48 @@ export async function callNext(clinicId, doctorId, io) {
   if (!next) return null;
 
   // Emit live update to dashboard
-  await emit(io, clinicId, doctorId, 'token:called', next);
+  await emit(io, clinicId, doctorId, 'token:called');
 
   return next;
 }
 
-export async function completeToken(tokenId, io) {
-  const token = await Token.findByIdAndUpdate(
-    tokenId,
+export async function completeToken(scope, io) {
+  const token = await Token.findOneAndUpdate(
+    scope,
     { status: 'completed', completedAt: new Date() },
     { new: true }
   );
-  if (token) await emit(io, token.clinicId, token.doctorId, 'token:completed', token);
+  if (token) await emit(io, token.clinicId, token.doctorId, 'token:completed');
   return token;
 }
 
-export async function skipToken(tokenId, io) {
-  const token = await Token.findByIdAndUpdate(
-    tokenId,
+export async function skipToken(scope, io) {
+  const token = await Token.findOneAndUpdate(
+    scope,
     { status: 'skipped' },
     { new: true }
   );
-  if (token) await emit(io, token.clinicId, token.doctorId, 'token:skipped', token);
+  if (token) await emit(io, token.clinicId, token.doctorId, 'token:skipped');
   return token;
 }
 
-export async function holdToken(tokenId, io) {
-  const token = await Token.findByIdAndUpdate(
-    tokenId,
+export async function holdToken(scope, io) {
+  const token = await Token.findOneAndUpdate(
+    scope,
     { status: 'held' },
     { new: true }
   );
-  if (token) await emit(io, token.clinicId, token.doctorId, 'token:held', token);
+  if (token) await emit(io, token.clinicId, token.doctorId, 'token:held');
   return token;
 }
 
-export async function unholdToken(tokenId, io) {
-  const token = await Token.findByIdAndUpdate(
-    tokenId,
+export async function unholdToken(scope, io) {
+  const token = await Token.findOneAndUpdate(
+    scope,
     { status: 'waiting' },
     { new: true }
   );
-  if (token) await emit(io, token.clinicId, token.doctorId, 'token:unhold', token);
+  if (token) await emit(io, token.clinicId, token.doctorId, 'token:unhold');
   return token;
 }
 

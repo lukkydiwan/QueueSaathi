@@ -21,7 +21,6 @@ export default function AdminDashboard() {
 
   const liveStatus = useLive({
     token: staff.token,
-    join: ['join:clinic', { clinicId: staff.clinicId }],
     onChange: fetchAll,
   });
 
